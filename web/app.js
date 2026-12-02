@@ -337,6 +337,12 @@
     return " Each transaction needs a wallet confirmation when uploaded manually. Choosing the agent workflow helps automate these confirmations.";
   }
 
+  function quoteConfirmHint(shape) {
+    if (!shape || !shape.helper) return "";
+    if (shape.storeTx > 1 || shape.linkTx > 1) return confirmEach();
+    return "";
+  }
+
   // Twelve is a comfortable number of wallet confirmations. A group holds about four pieces, so this is about 32 pieces.
   // The two workflow hovers stay short so each one fits on a single tooltip line.
   var MANUAL_TX_MAX = 12;
@@ -392,10 +398,22 @@
     return "Linking joins the stored pieces into one photograph." + count + wallet;
   }
 
+  function quoteNeedsTxDetail(shape) {
+    if (!shape) return false;
+    if (!shape.helper) return true;
+    if (shape.total > 1) return true;
+    if (shape.storeTx > 1) return true;
+    if (shape.linkTx > 1) return true;
+    if (shape.remaining && shape.remaining !== shape.total) return true;
+    if (!shape.per && shape.linkTx) return true;
+    return false;
+  }
+
   // before and after stay plain. bold is the store and register count, such as "1 store transaction and 4 register transactions".
   function quoteCountParts(shape) {
     var store, register;
-    if (!shape || !shape.helper) {
+    if (!quoteNeedsTxDetail(shape)) return null;
+    if (!shape.helper) {
       return { plain: "This chain has no batch contract yet, so this page cannot group pieces into one transaction." };
     }
     register = countWord(shape.linkTx, "register transaction", "register transactions");
@@ -403,7 +421,7 @@
       return {
         before: "The pieces are stored. Finishing the photograph on-chain takes ",
         bold: register,
-        after: "." + confirmEach()
+        after: "." + quoteConfirmHint(shape)
       };
     }
     store = countWord(shape.storeTx, "store transaction", "store transactions");
@@ -411,13 +429,13 @@
       return {
         before: "Creating the full photograph on-chain takes ",
         bold: store + " and " + register,
-        after: "." + confirmEach()
+        after: "." + quoteConfirmHint(shape)
       };
     }
     return {
       before: "",
       bold: store + " and " + register,
-      after: " are still needed to finish the photograph on-chain." + confirmEach()
+      after: " are still needed to finish the photograph on-chain." + quoteConfirmHint(shape)
     };
   }
 
@@ -457,9 +475,12 @@
     planShape = null;
     paintQuoteCount();
     return P.storePlanShape(chain, plan).then(function (shape) {
+      var node;
       if (gen !== quoteGen) return;
       planShape = shape;
-      paintQuoteCount();
+      node = document.getElementById("gas-quote");
+      if (lastQuote && node) paintGasQuote(node, lastQuote);
+      else paintQuoteCount();
       paintManualTitle();
       paintStoreTitle();
       paintRegister();
@@ -3618,6 +3639,31 @@
     return !!(pair && pair.classList.contains("is-working"));
   }
 
+  function paintPackingCap(node, packed) {
+    var dots, i, mark;
+    if (!node) return;
+    if (packed && packed.file) {
+      node.classList.remove("is-packing");
+      node.removeAttribute("aria-label");
+      node.textContent = packDetail(packed.file, packed.w, packed.h);
+      return;
+    }
+    if (node.classList.contains("is-packing")) return;
+    node.classList.add("is-packing");
+    node.setAttribute("aria-label", "Packing");
+    node.replaceChildren();
+    node.appendChild(document.createTextNode("Packing"));
+    dots = document.createElement("span");
+    dots.className = "pack-dots";
+    dots.setAttribute("aria-hidden", "true");
+    for (i = 0; i < 3; i++) {
+      mark = document.createElement("span");
+      mark.textContent = ".";
+      dots.appendChild(mark);
+    }
+    node.appendChild(dots);
+  }
+
   function matchedHidden() {
     if (packingCards() && !packClose) return false;
     if (!packClose) return true;
@@ -3733,8 +3779,8 @@
     paintPackHeading("pack-store-title", storeFig, "store");
     paintPackHeading("pack-close-title", closeFig, "close");
     if (origCap) origCap.textContent = packDetail(orig, packOrigW, packOrigH);
-    if (storeCap) storeCap.textContent = packStore ? packDetail(packStore.file, packStore.w, packStore.h) : "Packing…";
-    if (closeCap) closeCap.textContent = packClose ? packDetail(packClose.file, packClose.w, packClose.h) : "Packing…";
+    paintPackingCap(storeCap, packStore);
+    paintPackingCap(closeCap, packClose);
     if (storeWrap) storeWrap.hidden = !packStore && !packingCards();
     if (closeWrap) closeWrap.hidden = matchedHidden();
     markPackCard(origWrap, origFig, packPick === "orig");
@@ -4111,14 +4157,15 @@
     var lead, note, tail, strong, keep;
     var box = document.getElementById("max-cost");
     var have = document.getElementById("quote-have");
+    var multi = quoteNeedsTxDetail(planShape);
     if (box) box.remove();
     if (have) have.remove();
     lead = document.createElement("p");
     strong = document.createElement("strong");
-    strong.textContent = "About " + quoteMoney(quote.about, quote.costWei) + " is needed to store the photo pieces.";
+    strong.textContent = "About " + quoteMoney(quote.about, quote.costWei) + (multi
+      ? " is needed to store the photo pieces."
+      : " is needed to store the photograph.");
     lead.appendChild(strong);
-    note = document.createElement("p");
-    note.textContent = "That figure is storage only. Registration is a separate cost.";
     tail = document.createElement("p");
     tail.id = "quote-keep";
     tail.appendChild(document.createTextNode("Recommend keeping at least "));
@@ -4126,7 +4173,13 @@
     keep.textContent = quoteMoney(quote.keep, quote.keepWei);
     tail.appendChild(keep);
     tail.appendChild(document.createTextNode(" in the wallet, in case gas rises while storing and registering."));
-    node.replaceChildren(lead, note, tail);
+    if (multi) {
+      note = document.createElement("p");
+      note.textContent = "That figure is storage only. Registration is a separate cost.";
+      node.replaceChildren(lead, note, tail);
+    } else {
+      node.replaceChildren(lead, tail);
+    }
     paintQuoteCount();
     paintMaxCost(node);
     if (lastHaveWei != null) paintHaveLine(lastHaveWei, quote);
