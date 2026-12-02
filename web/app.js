@@ -63,7 +63,6 @@
   var quoteGen = 0;
   var usdRate = null;
   var lastQuote = null;
-  var lastHaveWei = null;
   var maxCostText = "";
   var maxCostUnit = "eth";
   var feeHist = null;
@@ -2732,7 +2731,6 @@
     linkNote = "";
     quoteAbout = "";
     lastQuote = null;
-    lastHaveWei = null;
     clearMaxCost();
     planShape = null;
     commandOpen = false;
@@ -4156,10 +4154,8 @@
   function paintGasQuote(node, quote) {
     var lead, note, tail, strong, keep;
     var box = document.getElementById("max-cost");
-    var have = document.getElementById("quote-have");
     var multi = quoteNeedsTxDetail(planShape);
     if (box) box.remove();
-    if (have) have.remove();
     lead = document.createElement("p");
     strong = document.createElement("strong");
     strong.textContent = "About " + quoteMoney(quote.about, quote.costWei) + (multi
@@ -4182,7 +4178,6 @@
     }
     paintQuoteCount();
     paintMaxCost(node);
-    if (lastHaveWei != null) paintHaveLine(lastHaveWei, quote);
   }
 
   function maxCostBox() {
@@ -4338,31 +4333,6 @@
     return line;
   }
 
-  function paintHaveLine(haveWei, quote) {
-    var node = document.getElementById("gas-quote");
-    var line = document.getElementById("quote-have");
-    var text;
-    lastHaveWei = haveWei;
-    if (!node) return;
-    if (haveWei == null) {
-      if (line) line.remove();
-      return;
-    }
-    text = "This wallet holds " + ethMoney(haveWei) + ".";
-    if (quote && quote.keepWei && haveWei < quote.keepWei) {
-      text += " That is short of the " + quoteMoney(quote.keep, quote.keepWei) + " the page recommends keeping.";
-    }
-    if (chain === "sepolia") text += " Use Sepolia ETH, not mainnet ETH.";
-    if (!line || line.parentNode !== node) {
-      if (line) line.remove();
-      line = el("p");
-      line.id = "quote-have";
-      node.appendChild(line);
-    }
-    line.textContent = text;
-    line.className = (quote && quote.costWei && haveWei < quote.costWei) ? "step-error" : "help";
-  }
-
   function ensureStoreFunds(pieceCount) {
     var addr = P.parseAddr(account);
     var n = pieceCount == null ? remainingPieces() : pieceCount;
@@ -4372,7 +4342,6 @@
     return Promise.all([P.balanceOf(chain, addr), P.chainGasPrice(chain)]).then(function (pair) {
       var have = pair[0];
       var quote = P.storeQuote(n, pair[1], chain);
-      paintHaveLine(have, quote);
       if (have < quote.costWei) {
         lastFundsText = fundsSentence(have, quote);
         throw new Error("funds");
@@ -4383,7 +4352,6 @@
   function showQuote(count, price, gen) {
     var node = document.getElementById("gas-quote");
     var quote;
-    var addr;
     if (gen !== quoteGen || !node) return;
     if (price == null) {
       quoteAbout = "";
@@ -4401,13 +4369,6 @@
     paintGasQuote(node, quote);
     paintStatus();
     node.scrollIntoView({ block: "nearest" });
-    addr = P.parseAddr(account);
-    if (addr) {
-      P.balanceOf(chain, addr).then(function (have) {
-        if (gen !== quoteGen) return;
-        paintHaveLine(have, quote);
-      }, function () {});
-    }
   }
 
   function finishPrepare(plan, sentence, gen, pricePromise) {
@@ -4487,7 +4448,6 @@
     linkNote = "";
     quoteAbout = "";
     lastQuote = null;
-    lastHaveWei = null;
     clearMaxCost();
     planShape = null;
     commandOpen = false;
