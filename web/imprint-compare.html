@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' https: http://127.0.0.1:8545 http://localhost:8545">
+<title>OnPlate imprint — quality at 1–2 KB</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css?v=26">
+</head>
+<body data-venue="about">
+<script src="frame.js?v=1"></script>
+<header class="bar">
+  <div class="brand">
+    <a class="mark site-home" href="index.html">OnPlate</a>
+  </div>
+</header>
+<main>
+  <h1>Imprint quality: 2 KB vs ~56–72 KB</h1>
+  <p>The 2 KB seed is a sketch. A 512×512 reconstruction that matches a high-quality JPEG of the same crop needs about 56–72 KB (JPEG q≈80, native 512). That is the smallest seed that still looks like the photograph at this size. Original files are ~220 KB. Captions and numbers are in IMPRINT.md.</p>
+  <p>Reconstruct a seed: <a href="imprint.html">imprint.html</a>.</p>
+  <h2>2 KB path versus the q80 path, 512×512</h2>
+  <p><img src="imprint-examples/step-chaise-512.jpg" alt="Chaise original, 2 KB OPIM, 56 KB OPIM" width="1536" height="548"></p>
+  <p><img src="imprint-examples/step-hautefort-512.jpg" alt="Hautefort original, 2 KB OPIM, 65 KB OPIM" width="1536" height="548"></p>
+  <p><img src="imprint-examples/step-paulista-512.jpg" alt="Paulista original, 2 KB OPIM, 72 KB OPIM" width="1536" height="548"></p>
+  <h2>q80 path versus JPEG q80, 1:1 detail</h2>
+  <p>Left original 512 crop, middle OPIM, right Pillow JPEG q80. Same byte budget to within a few percent.</p>
+  <p><img src="imprint-examples/eq-chaise-detail.jpg" alt="Chaise 1:1 detail original, OPIM, JPEG q80" width="1200" height="436"></p>
+  <p><img src="imprint-examples/eq-hautefort-detail.jpg" alt="Hautefort 1:1 detail original, OPIM, JPEG q80" width="1200" height="436"></p>
+  <p><img src="imprint-examples/eq-paulista-detail.jpg" alt="Paulista 1:1 detail original, OPIM, JPEG q80" width="1200" height="436"></p>
+</main>
+</body>
+</html>

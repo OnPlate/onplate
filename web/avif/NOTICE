@@ -1,0 +1,5 @@
+AVIF encoder for OnPlate Prepare.
+
+avif_enc.js / avif_enc.wasm are the single-thread libavif encoder from
+@jsquash/avif 2.1.1 (Apache-2.0), itself derived from Google Squoosh.
+See LICENSE in this directory. Decode is left to the browser.

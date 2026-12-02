@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' https: http://127.0.0.1:8545 http://localhost:8545">
+<title>OnPlate imprint — reconstruct a seed</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css?v=26">
+</head>
+<body data-venue="about">
+<script src="frame.js?v=1"></script>
+<header class="bar">
+  <div class="brand">
+    <a class="mark site-home" href="index.html">OnPlate</a>
+  </div>
+</header>
+<main class="copy">
+  <h1>Imprint</h1>
+  <p>An optional cheaper record. Ethereum keeps a compact seed of the photograph. This page turns that seed into a 512×512 reconstruction with the published OPIM decoder. It does not use the live OnPlate factory, and it does not send.</p>
+  <p>Side-by-side quality at this byte budget is on the <a href="imprint-compare.html">compare page</a>.</p>
+  <p>
+    <label>Imprint factory <input id="factory" size="42" placeholder="0x…"></label>
+  </p>
+  <p>
+    <label>Id <input id="id" size="6" value="1"></label>
+    <button type="button" id="load">Reconstruct</button>
+  </p>
+  <p id="note">Paste a factory address and an id.</p>
+  <canvas id="view" width="512" height="512"></canvas>
+  <p id="meta"></p>
+</main>
+<script src="keccak.js?v=1"></script>
+<script src="chain.js?v=23"></script>
+<script src="imprint-codec.js?v=4"></script>
+<script src="imprint-page.js?v=5"></script>
+</body>
+</html>

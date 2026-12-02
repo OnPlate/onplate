@@ -680,6 +680,47 @@ section.plate > button.solid {
 #gas-quote:empty { display: none; }
 #gas-quote p { margin: 0.55rem 0 0; }
 #gas-quote p:first-child { margin-top: 0; }
+#max-cost {
+  margin: 0.85rem 0 0;
+  padding-top: 0.7rem;
+  border-top: 1px solid #c5d0c4;
+}
+#max-cost label { margin: 0 0 0.35rem; color: #1b2c22; }
+#max-cost .max-cost-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.4rem 0.7rem;
+}
+#max-cost input {
+  flex: 1 1 8rem;
+  min-width: 7rem;
+  width: auto;
+}
+#max-cost .unit { display: flex; gap: 0.2rem; }
+#max-cost .unit-btn {
+  padding: 0.28rem 0.6rem;
+  border: 1px solid #8d7444;
+  background: transparent;
+  color: #4e6356;
+  font-size: 0.88rem;
+  text-decoration: none;
+}
+#max-cost .unit-btn[aria-pressed="true"] {
+  background: #1b2c22;
+  color: #f3f0e6;
+  border-color: #1b2c22;
+}
+#max-cost .help,
+#max-cost .ceil,
+#max-cost .wait,
+#max-cost .warn { margin: 0.35rem 0 0; color: #4e6356; }
+#max-cost .wait { color: #1b2c22; }
+#max-cost .warn { color: #6e2424; }
+#max-cost .help:empty,
+#max-cost .ceil:empty,
+#max-cost .wait:empty,
+#max-cost .warn:empty { display: none; }
 #batch-gap { margin: 0.55rem 0 0.45rem; max-width: 36rem; }
 #batch-gap:empty { display: none; }
 details.step { margin-top: 1.15rem; }

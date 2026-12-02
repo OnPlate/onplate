@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' https: http://127.0.0.1:8545 http://localhost:8545">
+<title>OnPlate — Silver</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css?v=26">
+</head>
+<body data-venue="about">
+<script src="frame.js?v=1"></script>
+<header class="bar">
+  <div class="brand">
+    <a class="mark site-home" href="index.html">OnPlate</a>
+  </div>
+</header>
+<main class="copy">
+  <h1>Silver</h1>
+  <p>Each 18,432-byte piece is another moment in the tray. The first complete JPEG scan is already the photograph. Later pieces add silver. The 1/1 is the keccak of the finished file.</p>
+  <p>Cheaper plates store a WebP print of the same picture. Four pieces can hold the original-resolution photograph. The hosted Add page writes WebP when the browser can and it is smaller than JPEG.</p>
+  <p>
+    <label>Photograph <input id="file" type="file" accept="image/jpeg,image/png,image/webp,image/avif"></label>
+  </p>
+  <p id="note">Choose a JPEG. The cuts below are OnPlate piece sizes.</p>
+  <p>
+    <button type="button" data-pc="1">1 piece</button>
+    <button type="button" data-pc="2">2 pieces</button>
+    <button type="button" data-pc="4">4 pieces</button>
+    <button type="button" data-pc="0">Finished file</button>
+  </p>
+  <p><img id="view" alt="Developing print" hidden></p>
+</main>
+<script src="keccak.js?v=1"></script>
+<script src="chain.js?v=23"></script>
+<script src="silver-page.js?v=1"></script>
+</body>
+</html>

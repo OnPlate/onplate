@@ -63,6 +63,12 @@
   var quoteGen = 0;
   var usdRate = null;
   var lastQuote = null;
+  var lastHaveWei = null;
+  var maxCostText = "";
+  var maxCostUnit = "eth";
+  var feeHist = null;
+  var feeHistAt = 0;
+  var feeHistWait = null;
   var clearedHash = "";
   var uploadPath = "";
   var viewing = document.body.getAttribute("data-venue") === "view";
@@ -169,7 +175,13 @@
     var blob, link, file;
     if (!bytes || !bytes.length) return;
     file = safeFileName(name);
-    if (!file) file = type === "image/png" ? "photograph.png" : (type === "image/jpeg" ? "photograph.jpg" : "photograph");
+    if (!file) {
+      if (type === "image/png") file = "photograph.png";
+      else if (type === "image/jpeg") file = "photograph.jpg";
+      else if (type === "image/webp") file = "photograph.webp";
+      else if (type === "image/avif") file = "photograph.avif";
+      else file = "photograph";
+    }
     blob = new Blob([bytes], { type: type || "application/octet-stream" });
     link = el("a");
     link.href = URL.createObjectURL(blob);
@@ -514,6 +526,7 @@
     if (message === "account" || message === "wallet") return "Connect the account that should send this.";
     if (message === "history") return "The chain history could not be read, so nothing was sent.";
     if (message === "funds") return lastFundsText || "This wallet does not have enough ETH to store the photograph.";
+    if (message === "fee") return "The gas ceiling could not be applied.";
     if (/insufficient funds|upfront cost|exceeds.*balance/i.test(message)) {
       return lastFundsText || "This wallet does not have enough ETH to send the transaction.";
     }
@@ -649,6 +662,14 @@
 
   function quoteMoney(ethStr, wei) {
     return P.moneyText(ethStr, wei, usdRate);
+  }
+
+  function maxCostEthText(wei) {
+    var s = P.weiToEth(wei);
+    var i = s.indexOf(".");
+    if (i < 0) return s;
+    s = s.slice(0, i + 7);
+    return s.replace(/0+$/, "").replace(/\.$/, "");
   }
 
   function paintBatch() {
@@ -2224,26 +2245,36 @@
     };
   }
 
-  function applyImage(rowData, bytes, cached) {
+  function applyImage(rowData, bytes, cached, preview) {
     var type = P.sniff(bytes);
     var plate = rowData && rowData.plate;
     var url, nodes, i, key, wait;
     if (!type || !plate) return;
-    rowData.image = bytes;
-    rowData.hashOk = true;
-    rowData.cached = !!cached;
+    if (preview && rowData.hashOk) return;
     url = bytesBlobUrl(bytes, type);
-    urls[plate] = url;
-    urls[plate + ":tile"] = url;
+    if (preview) {
+      if (urls[plate + ":pre"]) URL.revokeObjectURL(urls[plate + ":pre"]);
+      urls[plate + ":pre"] = url;
+    } else {
+      rowData.image = bytes;
+      rowData.hashOk = true;
+      rowData.cached = !!cached;
+      urls[plate] = url;
+      urls[plate + ":tile"] = url;
+    }
     if (!photos) return;
     key = String(plate).toLowerCase();
     nodes = photos.querySelectorAll('img[data-full="' + key + '"]');
     for (i = 0; i < nodes.length; i++) {
       nodes[i].classList.remove("stand-in");
+      nodes[i].classList.toggle("developing", !!preview);
       nodes[i].src = url;
-      armImageFallback(nodes[i], bytes, type, plate);
+      if (!preview) armImageFallback(nodes[i], bytes, type, plate);
       wait = nodes[i].parentNode && nodes[i].parentNode.querySelector(".photo-wait");
-      if (wait) wait.remove();
+      if (wait) {
+        if (preview) wait.textContent = "The print is developing.";
+        else wait.remove();
+      }
     }
   }
 
@@ -2254,7 +2285,10 @@
       if (cached && cached.hash && cached.hash.toLowerCase() === rowData.meta.hash.toLowerCase() && cached.bytes) {
         return { bytes: cached.bytes, cached: true };
       }
-      return P.reassemble(chain, rowData.plate, rowData.meta.hash).then(function (bytes) {
+      return P.reassemble(chain, rowData.plate, rowData.meta.hash, function (prefix) {
+        if (mineTicket !== ticket) return;
+        applyImage(rowData, prefix, false, true);
+      }).then(function (bytes) {
         P.cachePut(chain, rowData.plate, {
           name: rowData.meta.name || "",
           description: rowData.meta.description || "",
@@ -2677,6 +2711,8 @@
     linkNote = "";
     quoteAbout = "";
     lastQuote = null;
+    lastHaveWei = null;
+    clearMaxCost();
     planShape = null;
     commandOpen = false;
     uploadPath = "";
@@ -2840,6 +2876,81 @@
         uploadNote("Confirm this storage transaction in the wallet.");
       }
     };
+  }
+
+  function clearMaxCost() {
+    maxCostText = "";
+    maxCostUnit = "eth";
+    feeHist = null;
+    feeHistAt = 0;
+    var box = document.getElementById("max-cost");
+    if (box) box.remove();
+  }
+
+  function quotePieceCount() {
+    if (job && job.chunks && job.chunks.length) return job.chunks.length;
+    return 0;
+  }
+
+  function parseMaxCost() {
+    var text = String(maxCostText || "").trim();
+    var wei, fee, count;
+    if (!text) return { kind: "blank" };
+    if (maxCostUnit === "usd" && !(usdRate > 0)) {
+      return { kind: "bad", reason: "USD price is unavailable. Enter ETH, or leave blank." };
+    }
+    wei = P.costWeiOf(text, maxCostUnit, usdRate);
+    if (wei == null) return { kind: "bad", reason: "Enter a number in ETH or USD." };
+    count = quotePieceCount();
+    if (!count) return { kind: "bad", reason: "Prepare the photograph before setting a max cost." };
+    fee = P.maxFeeFromCost(wei, count, chain);
+    if (fee == null) return { kind: "bad", reason: "That ceiling is too small to pay for gas." };
+    return { kind: "ok", wei: wei, maxFee: fee, count: count, capWei: P.storeCapWei(fee, count, chain) };
+  }
+
+  function maxCostBlock() {
+    var parsed = parseMaxCost();
+    if (parsed.kind === "bad") return parsed.reason;
+    return "";
+  }
+
+  function storeFeeFields() {
+    var parsed = parseMaxCost();
+    var tip;
+    if (parsed.kind !== "ok") return {};
+    tip = P.storeTip(parsed.maxFee, feeHist);
+    if (tip <= 0n) tip = parsed.maxFee;
+    return {
+      maxFeePerGas: P.hexQty(parsed.maxFee),
+      maxPriorityFeePerGas: P.hexQty(tip)
+    };
+  }
+
+  function storeHooks() {
+    var hooks = feeHooks();
+    var fees = storeFeeFields();
+    if (fees.maxFeePerGas) {
+      hooks.maxFeePerGas = fees.maxFeePerGas;
+      hooks.maxPriorityFeePerGas = fees.maxPriorityFeePerGas;
+    }
+    return hooks;
+  }
+
+  function requestFeeHistory() {
+    if (feeHistWait) return feeHistWait;
+    if (feeHist && Date.now() - feeHistAt < 60000) return Promise.resolve(feeHist);
+    feeHistWait = P.feeHistoryOf(chain).then(function (hist) {
+      feeHist = hist;
+      feeHistAt = Date.now();
+      fillMaxCostLines();
+      return hist;
+    }).catch(function () {
+      feeHist = null;
+      fillMaxCostLines();
+    }).finally(function () {
+      feeHistWait = null;
+    });
+    return feeHistWait;
   }
 
   function showFields() {
@@ -3008,9 +3119,137 @@
     paintPrepare();
   }
 
+  var avifWorker = null;
+  var avifReady = null;
+  var avifProbe = null;
+  var avifNext = 1;
+  var AVIF_SHARP = 60;
+  var AVIF_SHARP_MAX = 75;
+  var AVIF_MIN_Q = 20;
+  var AVIF_SPEED = 6;
+  var MATCH_SSIM_SLACK = 0.015;
+
+  function avifOptions(quality) {
+    return {
+      quality: quality,
+      qualityAlpha: -1,
+      denoiseLevel: 0,
+      tileColsLog2: 0,
+      tileRowsLog2: 0,
+      speed: AVIF_SPEED,
+      subsample: 1,
+      chromaDeltaQ: false,
+      sharpness: 0,
+      tune: 0,
+      enableSharpYUV: false,
+      bitDepth: 8,
+      lossless: false
+    };
+  }
+
+  function getAvifWorker() {
+    if (avifWorker) return avifWorker;
+    avifWorker = new Worker("avif-worker.js", { type: "module" });
+    avifWorker.onerror = function () {
+      avifReady = false;
+      avifWorker = null;
+    };
+    return avifWorker;
+  }
+
+  function avifEncode(rgba, w, h, quality) {
+    return new Promise(function (ok, bad) {
+      var id, worker, buf;
+      try {
+        worker = getAvifWorker();
+      } catch (e) {
+        bad(e);
+        return;
+      }
+      id = avifNext;
+      avifNext += 1;
+      buf = rgba.buffer.slice(rgba.byteOffset, rgba.byteOffset + rgba.byteLength);
+      function onMsg(ev) {
+        if (!ev.data || ev.data.id !== id) return;
+        worker.removeEventListener("message", onMsg);
+        if (ev.data.ok && ev.data.buffer) ok(new Uint8Array(ev.data.buffer));
+        else bad(new Error(ev.data && ev.data.error || "avif"));
+      }
+      worker.addEventListener("message", onMsg);
+      try {
+        worker.postMessage({ id: id, rgba: buf, width: w, height: h, options: avifOptions(quality) }, [buf]);
+      } catch (e) {
+        worker.removeEventListener("message", onMsg);
+        bad(e);
+      }
+    });
+  }
+
+  function probeAvif() {
+    if (avifReady === true) return Promise.resolve(true);
+    if (avifReady === false) return Promise.resolve(false);
+    if (avifProbe) return avifProbe;
+    avifProbe = avifEncode(new Uint8ClampedArray(16 * 16 * 4), 16, 16, 40).then(function (bytes) {
+      avifReady = !!(bytes && P.sniff(bytes) === "image/avif");
+      return avifReady;
+    }, function () {
+      avifReady = false;
+      return false;
+    });
+    return avifProbe;
+  }
+
+  function encodeAtAvif(bmp, scale, quality) {
+    var canvas = document.createElement("canvas");
+    var ctx, w, h, data;
+    w = Math.max(1, Math.round(bmp.width * scale));
+    h = Math.max(1, Math.round(bmp.height * scale));
+    canvas.width = w;
+    canvas.height = h;
+    ctx = canvas.getContext("2d");
+    ctx.drawImage(bmp, 0, 0, w, h);
+    data = ctx.getImageData(0, 0, w, h);
+    return avifEncode(data.data, w, h, quality).then(function (bytes) {
+      if (!bytes || P.sniff(bytes) !== "image/avif") return null;
+      return {
+        blob: new Blob([bytes], { type: "image/avif" }),
+        w: w,
+        h: h,
+        type: "image/avif",
+        ext: "avif",
+        quality: quality,
+        scale: scale
+      };
+    });
+  }
+
   function blobJpeg(canvas, quality) {
     return new Promise(function (ok) {
       canvas.toBlob(function (blob) { ok(blob || null); }, "image/jpeg", quality);
+    });
+  }
+
+  function blobWebp(canvas, quality) {
+    return new Promise(function (ok) {
+      if (!canvas.toBlob) {
+        ok(null);
+        return;
+      }
+      try {
+        canvas.toBlob(function (blob) {
+          if (!blob || blob.size < 12) {
+            ok(null);
+            return;
+          }
+          blob.slice(0, 12).arrayBuffer().then(function (buf) {
+            var b = new Uint8Array(buf);
+            if (b[0] === 0x52 && b[8] === 0x57) ok(new Blob([blob], { type: "image/webp" }));
+            else ok(null);
+          }, function () { ok(null); });
+        }, "image/webp", quality);
+      } catch (e) {
+        ok(null);
+      }
     });
   }
 
@@ -3023,61 +3262,371 @@
     canvas.height = h;
     ctx = canvas.getContext("2d");
     ctx.drawImage(bmp, 0, 0, w, h);
-    return blobJpeg(canvas, quality).then(function (blob) {
-      return { blob: blob, w: w, h: h };
+    return blobWebp(canvas, quality).then(function (webp) {
+      return blobJpeg(canvas, quality).then(function (jpeg) {
+        if (webp && (!jpeg || webp.size <= jpeg.size)) {
+          return { blob: webp, w: w, h: h, type: "image/webp", ext: "webp" };
+        }
+        return { blob: jpeg, w: w, h: h, type: "image/jpeg", ext: "jpg" };
+      });
     });
   }
 
-  function packScales(bmp) {
-    var maxEdge = Math.max(bmp.width, bmp.height);
-    var start = Math.min(1, 2400 / maxEdge);
-    var scales = [start];
-    if (start > 0.7) scales.push(start * 0.75);
-    if (start > 0.85) scales.push(start * 0.55);
-    return scales;
+  // Keep a sharp encode (canvas 0.8 ≈ JPEG/WebP q80). If the native file
+  // still overshoots the byte cap, shrink the long side. Drop quality only
+  // when a 256 px long side at 0.8 is still too large.
+  var PACK_SHARP = 0.8;
+  var PACK_SHARP_MAX = 0.92;
+  var PACK_MIN_LONG = 256;
+  var PACK_MIN_Q = 0.2;
+
+  function longSideOf(bmp) {
+    return Math.max(bmp.width, bmp.height);
   }
 
-  var PACK_QUALITIES = [0.92, 0.88, 0.8, 0.75, 0.7, 0.6, 0.5, 0.4];
+  function scaleForLong(bmp, long) {
+    var native = longSideOf(bmp);
+    if (long >= native) return 1;
+    return long / native;
+  }
 
-  function findBestPack(bmp, origSize, scales, byteCap, gen) {
-    function tryQ(si, qi) {
-      var quality;
-      if (gen !== packGen) return Promise.resolve(null);
-      if (si >= scales.length) return Promise.resolve(null);
-      if (qi >= PACK_QUALITIES.length) return tryQ(si + 1, 0);
-      quality = PACK_QUALITIES[qi];
-      return encodeAt(bmp, scales[si], quality).then(function (got) {
-        if (gen !== packGen) return null;
-        if (got && got.blob && got.blob.size < origSize && (!byteCap || got.blob.size <= byteCap)) {
+  function encodeFitRaster(bmp, byteCap, gen) {
+    var nativeLong = longSideOf(bmp);
+    var minLong = Math.min(PACK_MIN_LONG, nativeLong);
+
+    function run(long, quality) {
+      var scale = scaleForLong(bmp, long);
+      return encodeAt(bmp, scale, quality).then(function (got) {
+        if (got) {
           got.quality = quality;
-          got.scale = scales[si];
-          return got;
+          got.scale = scale;
         }
-        return tryQ(si, qi + 1);
+        return got;
       });
     }
-    return tryQ(0, 0);
+
+    function raiseQuality(lo, hi, best) {
+      var mid;
+      if (gen !== packGen) return Promise.resolve(best);
+      if (hi - lo < 0.04) return Promise.resolve(best);
+      mid = (lo + hi) / 2;
+      return run(nativeLong, mid).then(function (got) {
+        if (gen !== packGen) return best;
+        if (got && got.blob && got.blob.size <= byteCap) return raiseQuality(mid, hi, got);
+        return raiseQuality(lo, mid, best);
+      });
+    }
+
+    function dropQuality(lo, hi, best) {
+      var mid;
+      if (gen !== packGen) return Promise.resolve(best);
+      if (hi - lo < 0.04) return Promise.resolve(best);
+      mid = (lo + hi) / 2;
+      return run(minLong, mid).then(function (got) {
+        if (gen !== packGen) return best;
+        if (got && got.blob && got.blob.size <= byteCap) return dropQuality(mid, hi, got);
+        return dropQuality(lo, mid, best);
+      });
+    }
+
+    function searchLong(lo, hi, best) {
+      var mid;
+      if (gen !== packGen) return Promise.resolve(best);
+      if (hi - lo <= 8) {
+        if (best) return Promise.resolve(best);
+        return dropQuality(PACK_MIN_Q, PACK_SHARP, null);
+      }
+      mid = Math.round((lo + hi) / 2);
+      return run(mid, PACK_SHARP).then(function (got) {
+        if (gen !== packGen) return best;
+        if (got && got.blob && got.blob.size <= byteCap) return searchLong(mid, hi, got);
+        return searchLong(lo, mid, best);
+      });
+    }
+
+    if (gen !== packGen) return Promise.resolve(null);
+    return run(nativeLong, PACK_SHARP).then(function (got) {
+      if (gen !== packGen) return null;
+      if (got && got.blob && got.blob.size <= byteCap) {
+        return raiseQuality(PACK_SHARP, PACK_SHARP_MAX, got);
+      }
+      return searchLong(minLong, nativeLong, null);
+    });
   }
 
-  function packFileName(orig, tag) {
-    return (orig.name || "photograph").replace(/\.[^.]+$/, "") + "-" + tag + ".jpg";
+  function encodeFitAvif(bmp, byteCap, gen) {
+    var nativeLong = longSideOf(bmp);
+    var minLong = Math.min(PACK_MIN_LONG, nativeLong);
+
+    function run(long, quality) {
+      return encodeAtAvif(bmp, scaleForLong(bmp, long), quality);
+    }
+
+    function raiseQuality(lo, hi, best) {
+      var mid;
+      if (gen !== packGen) return Promise.resolve(best);
+      if (hi - lo < 3) return Promise.resolve(best);
+      mid = Math.round((lo + hi) / 2);
+      return run(nativeLong, mid).then(function (got) {
+        if (gen !== packGen) return best;
+        if (got && got.blob && got.blob.size <= byteCap) return raiseQuality(mid, hi, got);
+        return raiseQuality(lo, mid, best);
+      });
+    }
+
+    function dropQuality(lo, hi, best) {
+      var mid;
+      if (gen !== packGen) return Promise.resolve(best);
+      if (hi - lo < 3) return Promise.resolve(best);
+      mid = Math.round((lo + hi) / 2);
+      return run(minLong, mid).then(function (got) {
+        if (gen !== packGen) return best;
+        if (got && got.blob && got.blob.size <= byteCap) return dropQuality(mid, hi, got);
+        return dropQuality(lo, mid, best);
+      });
+    }
+
+    function searchLong(lo, hi, best) {
+      var mid;
+      if (gen !== packGen) return Promise.resolve(best);
+      if (hi - lo <= 8) {
+        if (best) return Promise.resolve(best);
+        return dropQuality(AVIF_MIN_Q, AVIF_SHARP, null);
+      }
+      mid = Math.round((lo + hi) / 2);
+      return run(mid, AVIF_SHARP).then(function (got) {
+        if (gen !== packGen) return best;
+        if (got && got.blob && got.blob.size <= byteCap) return searchLong(mid, hi, got);
+        return searchLong(lo, mid, best);
+      });
+    }
+
+    if (gen !== packGen) return Promise.resolve(null);
+    return run(nativeLong, AVIF_SHARP).then(function (got) {
+      if (gen !== packGen) return null;
+      if (got && got.blob && got.blob.size <= byteCap) {
+        return raiseQuality(AVIF_SHARP, AVIF_SHARP_MAX, got);
+      }
+      return searchLong(minLong, nativeLong, null);
+    });
+  }
+
+  function lumaPlane(img) {
+    var d = img.data;
+    var n = img.width * img.height;
+    var out = new Float32Array(n);
+    var i, j;
+    for (i = 0, j = 0; i < d.length; i += 4, j += 1) {
+      out[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    }
+    return { w: img.width, h: img.height, y: out };
+  }
+
+  function rasterBmp(bmp, w, h) {
+    var canvas = document.createElement("canvas");
+    var ctx;
+    canvas.width = w;
+    canvas.height = h;
+    ctx = canvas.getContext("2d");
+    ctx.drawImage(bmp, 0, 0, w, h);
+    return ctx.getImageData(0, 0, w, h);
+  }
+
+  function ssimLuma(a, b) {
+    var w = a.w;
+    var h = a.h;
+    var ay = a.y;
+    var by = b.y;
+    var win = 8;
+    var C1 = 6.5025;
+    var C2 = 58.5225;
+    var n = win * win;
+    var nWin = 0;
+    var acc = 0;
+    var x, y, i, j, p, la, lb, meanA, meanB, varA, varB, cov;
+    if (!w || !h || w !== b.w || h !== b.h) return 0;
+    for (y = 0; y + win <= h; y += win) {
+      for (x = 0; x + win <= w; x += win) {
+        meanA = 0;
+        meanB = 0;
+        for (j = 0; j < win; j += 1) {
+          p = (y + j) * w + x;
+          for (i = 0; i < win; i += 1) {
+            meanA += ay[p + i];
+            meanB += by[p + i];
+          }
+        }
+        meanA /= n;
+        meanB /= n;
+        varA = 0;
+        varB = 0;
+        cov = 0;
+        for (j = 0; j < win; j += 1) {
+          p = (y + j) * w + x;
+          for (i = 0; i < win; i += 1) {
+            la = ay[p + i] - meanA;
+            lb = by[p + i] - meanB;
+            varA += la * la;
+            varB += lb * lb;
+            cov += la * lb;
+          }
+        }
+        varA /= (n - 1);
+        varB /= (n - 1);
+        cov /= (n - 1);
+        acc += ((2 * meanA * meanB + C1) * (2 * cov + C2)) /
+          ((meanA * meanA + meanB * meanB + C1) * (varA + varB + C2));
+        nWin += 1;
+      }
+    }
+    return nWin ? acc / nWin : 0;
+  }
+
+  function blobSsim(blob, origLuma, w, h) {
+    return createImageBitmap(blob).then(function (bmp) {
+      var up = lumaPlane(rasterBmp(bmp, w, h));
+      bmp.close();
+      return ssimLuma(origLuma, up);
+    });
+  }
+
+  // Smallest AVIF whose SSIM vs the original stays within MATCH_SSIM_SLACK
+  // of a WebP Prepare pack. Prefer a shorter long side over a quality drop.
+  // Do not spend leftover bytes once the match is met.
+  function encodeMatchAvif(bmp, gen) {
+    var nativeLong = longSideOf(bmp);
+    var minLong = Math.min(PACK_MIN_LONG, nativeLong);
+    var origW = bmp.width;
+    var origH = bmp.height;
+    var origLuma = lumaPlane(rasterBmp(bmp, origW, origH));
+    var openCap = P.OPEN_MAX * P.CHUNK;
+
+    function trial(long, quality) {
+      if (gen !== packGen) return Promise.resolve(null);
+      return encodeAtAvif(bmp, scaleForLong(bmp, long), quality).then(function (got) {
+        if (gen !== packGen || !got || !got.blob) return null;
+        if (got.blob.size > openCap) return null;
+        return blobSsim(got.blob, origLuma, origW, origH).then(function (s) {
+          got.ssim = s;
+          return got;
+        }, function () { return got; });
+      });
+    }
+
+    function finish(best, quality, target) {
+      var pcs;
+      if (!best) return Promise.resolve(null);
+      pcs = Math.ceil(best.blob.size / P.CHUNK);
+      if (pcs <= 3) return Promise.resolve(best);
+      return dropQuality(Math.max(best.w, best.h), AVIF_MIN_Q, quality, best, target);
+    }
+
+    function dropQuality(long, lo, hi, best, target) {
+      var mid;
+      if (gen !== packGen) return Promise.resolve(best);
+      if (hi - lo < 3) return Promise.resolve(best);
+      mid = Math.round((lo + hi) / 2);
+      return trial(long, mid).then(function (got) {
+        if (gen !== packGen) return best;
+        if (got && got.ssim >= target) {
+          if (!best || got.blob.size <= best.blob.size) best = got;
+          return dropQuality(long, lo, mid, best, target);
+        }
+        return dropQuality(long, mid, hi, best, target);
+      });
+    }
+
+    function searchLong(lo, hi, quality, best, target) {
+      var mid;
+      if (gen !== packGen) return Promise.resolve(best);
+      if (hi - lo <= 8) return finish(best, quality, target);
+      mid = Math.round((lo + hi) / 2);
+      return trial(mid, quality).then(function (got) {
+        if (gen !== packGen) return best;
+        if (got && got.ssim >= target) {
+          if (!best || got.blob.size <= best.blob.size) best = got;
+          return searchLong(lo, mid, quality, best, target);
+        }
+        return searchLong(mid, hi, quality, best, target);
+      });
+    }
+
+    if (gen !== packGen) return Promise.resolve(null);
+    return encodeFitRaster(bmp, openCap, gen).then(function (webp) {
+      var webpLong;
+      if (gen !== packGen) return null;
+      if (!webp || !webp.blob) {
+        return probeAvif().then(function (ok) {
+          if (!ok) return encodeFitRaster(bmp, 3 * P.CHUNK, gen);
+          return encodeFitAvif(bmp, 3 * P.CHUNK, gen);
+        });
+      }
+      webpLong = Math.max(webp.w, webp.h);
+      return blobSsim(webp.blob, origLuma, origW, origH).then(function (webpSsim) {
+        var target = webpSsim - MATCH_SSIM_SLACK;
+        if (gen !== packGen) return null;
+        return trial(webpLong, AVIF_SHARP).then(function (got) {
+          if (gen !== packGen) return null;
+          if (got && got.ssim >= target) {
+            return searchLong(minLong, webpLong, AVIF_SHARP, got, target);
+          }
+          return trial(webpLong, AVIF_SHARP_MAX).then(function (hi) {
+            if (hi && hi.ssim >= target) return searchLong(minLong, webpLong, AVIF_SHARP_MAX, hi, target);
+            return hi || got;
+          });
+        });
+      });
+    });
+  }
+
+  function encodeFit(bmp, byteCap, gen) {
+    return probeAvif().then(function (ok) {
+      if (!ok) return encodeFitRaster(bmp, byteCap, gen);
+      return encodeFitAvif(bmp, byteCap, gen).catch(function () {
+        avifReady = false;
+        return encodeFitRaster(bmp, byteCap, gen);
+      });
+    });
+  }
+
+  function packFileName(orig, tag, ext) {
+    return (orig.name || "photograph").replace(/\.[^.]+$/, "") + "-" + tag + "." + (ext || "jpg");
   }
 
   function takePack(orig, got, tag) {
-    var url;
+    var url, ext, type;
     if (!got || !got.blob) return null;
+    ext = got.ext || "jpg";
+    type = got.type || "image/jpeg";
     url = URL.createObjectURL(got.blob);
     return {
-      file: new File([got.blob], packFileName(orig, tag), { type: "image/jpeg" }),
+      file: new File([got.blob], packFileName(orig, tag, ext), { type: type }),
       blob: got.blob,
       w: got.w,
       h: got.h,
-      url: url
+      url: url,
+      quality: got.quality
     };
   }
 
   function samePack(a, b) {
     return !!(a && b && a.w === b.w && a.h === b.h && a.file && b.file && a.file.size === b.file.size);
+  }
+
+  function packingCards() {
+    var pair = document.querySelector("#pack .pack-pair");
+    return !!(pair && pair.classList.contains("is-working"));
+  }
+
+  function matchedHidden() {
+    if (packingCards() && !packClose) return false;
+    if (!packClose) return true;
+    if (samePack(packClose, packStore)) return true;
+    if (packStore && packClose.file && packStore.file) {
+      if (packClose.file.size >= packStore.file.size) return true;
+      if (Math.ceil(packClose.file.size / P.CHUNK) >= Math.ceil(packStore.file.size / P.CHUNK)) return true;
+    }
+    return false;
   }
 
   function markPackCard(wrap, fig, on) {
@@ -3087,9 +3636,17 @@
     fig.setAttribute("aria-checked", on ? "true" : "false");
   }
 
+  function packKindName(file, label) {
+    var type = file && file.type;
+    if (type === "image/webp") return label.replace("AVIF", "WebP");
+    if (type === "image/jpeg") return label.replace("AVIF", "JPEG");
+    return label;
+  }
+
   function packName(key) {
-    if (key === "store") return "Cheapest";
-    if (key === "close") return "Cheaper";
+    var opt = key === "store" ? packStore : key === "close" ? packClose : null;
+    if (key === "store") return packKindName(opt && opt.file, "Open AVIF");
+    if (key === "close") return packKindName(opt && opt.file, "Matched AVIF");
     return "Original";
   }
 
@@ -3178,8 +3735,8 @@
     if (origCap) origCap.textContent = packDetail(orig, packOrigW, packOrigH);
     if (storeCap) storeCap.textContent = packStore ? packDetail(packStore.file, packStore.w, packStore.h) : "Packing…";
     if (closeCap) closeCap.textContent = packClose ? packDetail(packClose.file, packClose.w, packClose.h) : "Packing…";
-    if (storeWrap) storeWrap.hidden = !packStore;
-    if (closeWrap) closeWrap.hidden = !packClose || samePack(packClose, packStore);
+    if (storeWrap) storeWrap.hidden = !packStore && !packingCards();
+    if (closeWrap) closeWrap.hidden = matchedHidden();
     markPackCard(origWrap, origFig, packPick === "orig");
     markPackCard(storeWrap, storeFig, packPick === "store");
     markPackCard(closeWrap, closeFig, packPick === "close");
@@ -3268,8 +3825,9 @@
     paintPackCaps(file);
     paintSizeGate();
     loadPackPrice();
+    probeAvif();
     createImageBitmap(file).then(function (bmp) {
-      var scales, origPieces, storeCap, closerCap;
+      var storeCap;
       if (gen !== packGen) {
         closeBmp(bmp);
         return null;
@@ -3277,22 +3835,16 @@
       packOrigW = bmp.width;
       packOrigH = bmp.height;
       paintPackCaps(file);
-      scales = packScales(bmp);
-      origPieces = Math.ceil(file.size / P.CHUNK);
       storeCap = P.OPEN_MAX * P.CHUNK;
-      closerCap = (origPieces - 1) * P.CHUNK;
-      return findBestPack(bmp, file.size, scales, closerCap, gen).then(function (closer) {
+      return encodeFit(bmp, storeCap, gen).then(function (store) {
         if (gen !== packGen) {
           closeBmp(bmp);
           return;
         }
-        if (closer && closer.blob.size <= storeCap) {
+        return encodeMatchAvif(bmp, gen).then(function (matched) {
           closeBmp(bmp);
-          return { closer: closer, store: closer };
-        }
-        return findBestPack(bmp, file.size, scales, storeCap, gen).then(function (store) {
-          closeBmp(bmp);
-          return { closer: closer, store: store };
+          if (gen !== packGen) return;
+          return { closer: matched, store: store };
         });
       });
     }).then(function (found) {
@@ -3306,19 +3858,24 @@
         return;
       }
       if (found.store) {
-        packStore = takePack(file, found.store, "one-store");
+        packStore = takePack(file, found.store, "open");
         if (storeImg && packStore) {
           storeImg.src = packStore.url;
           storeImg.alt = packName("store");
+          if (found.store.quality != null) storeImg.setAttribute("data-q", String(found.store.quality));
         }
       }
-      if (found.closer && !(found.store && found.closer.blob === found.store.blob)) {
-        packClose = takePack(file, found.closer, "closer");
+      if (found.closer) {
+        packClose = takePack(file, found.closer, "matched");
         if (closeImg && packClose) {
           closeImg.src = packClose.url;
           closeImg.alt = packName("close");
+          if (found.closer.quality != null) closeImg.setAttribute("data-q", String(found.closer.quality));
         }
       }
+      packPick = packStore && fileFitsCap(packStore.file) ? "store"
+        : packClose && fileFitsCap(packClose.file) ? "close"
+        : "orig";
       paintPackCaps(file);
       paintSizeGate();
     }).catch(function (err) {
@@ -3552,6 +4109,10 @@
 
   function paintGasQuote(node, quote) {
     var lead, note, tail, strong, keep;
+    var box = document.getElementById("max-cost");
+    var have = document.getElementById("quote-have");
+    if (box) box.remove();
+    if (have) have.remove();
     lead = document.createElement("p");
     strong = document.createElement("strong");
     strong.textContent = "About " + quoteMoney(quote.about, quote.costWei) + " is needed to store the photo pieces.";
@@ -3567,6 +4128,155 @@
     tail.appendChild(document.createTextNode(" in the wallet, in case gas rises while storing and registering."));
     node.replaceChildren(lead, note, tail);
     paintQuoteCount();
+    paintMaxCost(node);
+    if (lastHaveWei != null) paintHaveLine(lastHaveWei, quote);
+  }
+
+  function maxCostBox() {
+    var box, label, row, input, units, ethBtn, usdBtn, alt, ceil, wait, warn;
+    box = document.getElementById("max-cost");
+    if (box) return box;
+    box = el("div");
+    box.id = "max-cost";
+    label = el("label", "Max cost");
+    label.setAttribute("for", "max-cost-in");
+    row = el("div");
+    row.className = "max-cost-row";
+    input = document.createElement("input");
+    input.id = "max-cost-in";
+    input.type = "text";
+    input.inputMode = "decimal";
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.maxLength = 12;
+    input.placeholder = "optional";
+    input.value = maxCostText;
+    input.setAttribute("aria-describedby", "max-cost-alt max-cost-ceil max-cost-wait");
+    input.addEventListener("input", function () {
+      maxCostText = String(input.value || "");
+      fillMaxCostLines();
+      paintSteps();
+    });
+    units = el("div");
+    units.className = "unit";
+    units.setAttribute("role", "group");
+    units.setAttribute("aria-label", "Max cost unit");
+    ethBtn = el("button", "ETH");
+    ethBtn.type = "button";
+    ethBtn.className = "unit-btn";
+    usdBtn = el("button", "USD");
+    usdBtn.type = "button";
+    usdBtn.className = "unit-btn";
+    ethBtn.addEventListener("click", function () { switchMaxCostUnit("eth"); });
+    usdBtn.addEventListener("click", function () { switchMaxCostUnit("usd"); });
+    units.appendChild(ethBtn);
+    units.appendChild(usdBtn);
+    row.appendChild(input);
+    row.appendChild(units);
+    alt = el("p");
+    alt.id = "max-cost-alt";
+    alt.className = "help";
+    ceil = el("p");
+    ceil.id = "max-cost-ceil";
+    ceil.className = "ceil";
+    wait = el("p");
+    wait.id = "max-cost-wait";
+    wait.className = "wait";
+    warn = el("p");
+    warn.id = "max-cost-warn";
+    warn.className = "warn";
+    box.appendChild(label);
+    box.appendChild(row);
+    box.appendChild(alt);
+    box.appendChild(ceil);
+    box.appendChild(wait);
+    box.appendChild(warn);
+    return box;
+  }
+
+  function switchMaxCostUnit(next) {
+    var parsed, input;
+    if (next !== "eth" && next !== "usd") return;
+    if (next === maxCostUnit) return;
+    parsed = parseMaxCost();
+    maxCostUnit = next;
+    if (parsed.kind === "ok") {
+      if (next === "usd") {
+        if (!(usdRate > 0)) {
+          maxCostUnit = "eth";
+          fillMaxCostLines();
+          return;
+        }
+        maxCostText = P.usdFieldFromWei(parsed.wei, usdRate);
+      } else {
+        maxCostText = P.weiToEth(parsed.wei);
+      }
+      input = document.getElementById("max-cost-in");
+      if (input) input.value = maxCostText;
+    }
+    fillMaxCostLines();
+    paintSteps();
+  }
+
+  function paintMaxCost(node) {
+    var box = maxCostBox();
+    var keep = document.getElementById("quote-keep");
+    if (!node) return;
+    if (keep && keep.parentNode === node) {
+      if (keep.nextSibling) node.insertBefore(box, keep.nextSibling);
+      else node.appendChild(box);
+    } else if (box.parentNode !== node) {
+      node.appendChild(box);
+    }
+    fillMaxCostLines();
+    requestFeeHistory();
+  }
+
+  function fillMaxCostLines() {
+    var input = document.getElementById("max-cost-in");
+    var ethBtn = document.querySelector("#max-cost .unit-btn:first-child");
+    var usdBtn = document.querySelector("#max-cost .unit-btn:last-child");
+    var alt = document.getElementById("max-cost-alt");
+    var ceil = document.getElementById("max-cost-ceil");
+    var wait = document.getElementById("max-cost-wait");
+    var warn = document.getElementById("max-cost-warn");
+    var parsed, other, copy, extra;
+    if (!alt || !ceil || !wait || !warn) return;
+    if (input && input.value !== maxCostText && document.activeElement !== input) input.value = maxCostText;
+    if (ethBtn) ethBtn.setAttribute("aria-pressed", maxCostUnit === "eth" ? "true" : "false");
+    if (usdBtn) {
+      usdBtn.setAttribute("aria-pressed", maxCostUnit === "usd" ? "true" : "false");
+      usdBtn.disabled = !(usdRate > 0);
+    }
+    parsed = parseMaxCost();
+    if (parsed.kind === "blank") {
+      alt.textContent = "Leave blank to store at the current gas price, with no ceiling.";
+      ceil.textContent = "";
+      wait.textContent = "";
+      warn.textContent = "";
+      return;
+    }
+    if (parsed.kind === "bad") {
+      alt.textContent = parsed.reason;
+      ceil.textContent = "";
+      wait.textContent = "";
+      warn.textContent = "";
+      return;
+    }
+    if (maxCostUnit === "usd") {
+      other = maxCostEthText(parsed.wei) + " ETH at the quoted ETH price.";
+    } else if (usdRate > 0) {
+      other = P.usdText(parsed.wei, usdRate);
+      other = other ? other + " at the quoted ETH price." : "";
+    } else {
+      other = "USD price is still loading.";
+    }
+    alt.textContent = other ? "About " + other : "";
+    ceil.textContent = "Ceiling " + P.gweiText(parsed.maxFee) + " gwei. At most " + quoteMoney(maxCostEthText(parsed.capWei), parsed.capWei) + " to store these pieces.";
+    copy = P.waitCopy(parsed.maxFee, feeHist);
+    extra = P.waitWarn(parsed.maxFee, feeHist);
+    wait.textContent = copy ? copy + ". Estimate only." : (feeHistWait ? "Reading recent gas…" : "");
+    warn.textContent = extra;
   }
 
   function fundsSentence(have, quote) {
@@ -3579,6 +4289,7 @@
     var node = document.getElementById("gas-quote");
     var line = document.getElementById("quote-have");
     var text;
+    lastHaveWei = haveWei;
     if (!node) return;
     if (haveWei == null) {
       if (line) line.remove();
@@ -3723,6 +4434,8 @@
     linkNote = "";
     quoteAbout = "";
     lastQuote = null;
+    lastHaveWei = null;
+    clearMaxCost();
     planShape = null;
     commandOpen = false;
     uploadPath = "";
@@ -3994,7 +4707,7 @@
       "1. If `forge --version` fails, install Foundry. Confirm that `forge --version` works before anything else.",
       "2. If there is no Foundry keystore named \"onplate\", create it. I will type the password when asked. When forge prints the new address that starts with 0x, show me that address. Tell me to copy only that 0x address. If this photograph is larger than 4 pieces, tell me to send that address in a direct message on X to @A_is_A for whitelist / boutique curation, which raises the upload size. Do not send the password, the keystore file, a seed phrase, or the private key. Then stop. Do not send any transactions.",
       "3. If Foundry and the onplate keystore are already on this machine, skip install and keystore create. Continue with this photograph.",
-      "4. Copy the photograph from the unzipped kit to the IMAGE path under testing images/ in the OnPlate project. Use that file. If IMAGE ends with -closer.jpg or -one-store.jpg, that is a packed JPEG from the page. It is not the original camera file, and it is not on disk until this download. Do not use a different photograph. Do not read a browser profile, IndexedDB, or cookies to recover the file. Do not move the thumbnail.",
+      "4. Copy the photograph from the unzipped kit to the IMAGE path under testing images/ in the OnPlate project. Use that file. If IMAGE ends with -open.avif, -matched.avif, -closer.jpg, or -one-store.jpg, that is a packed copy from the page. It is not the original camera file, and it is not on disk until this download. Do not use a different photograph. Do not read a browser profile, IndexedDB, or cookies to recover the file. Do not move the thumbnail.",
       "5. Change the THUMB= line to the full path of upload-thumb.png from the unzipped kit.",
       "6. SENDER must be the 0x address of the keystore named \"onplate\". If you already know that address on this machine, use it. Do not run `cast wallet address` and do not decrypt the keystore to look it up. If you do not already know the address, ask me for the 0x address of the onplate keystore only. Then set SENDER to that address. Leave OWNER as written. OWNER is the wallet that will own the photograph. The keystore signs and pays, and the registration gives the photograph to OWNER in that same step. Leave ARTIST as written. ARTIST is only the royalty recipient. Do not ask me for OWNER or ARTIST. Do not set a shell variable named HOME to an Ethereum address. HOME is the Unix home directory.",
       "7. Run the node command once. It has no --broadcast, so the photograph is only checked and the password is not asked. Show me the content hash it prints near the start. If that hash matches CONFIRM, run the same command again with --broadcast added. You start that second run. I will type the password in the terminal once for that send. That one send stores every remaining group and registers the photograph. If the hash does not match, stop. If the send prints One step left, show me the command it printed. That is the next action, and the check already worked. I copy that command into a new terminal window.",
@@ -4499,7 +5212,7 @@
   }
 
   function paintSteps() {
-    var left, storeAllBtn, nextBtn, first, blocked, share, err;
+    var left, storeAllBtn, nextBtn, first, blocked, costBlock, share, err;
     if (!steps) return;
     steps.replaceChildren();
     paintMore();
@@ -4520,12 +5233,13 @@
     if (uploadPath === "manual") {
       left = remainingPieces();
       if (left) {
+        costBlock = maxCostBlock();
         storeAllBtn = button("Store every piece", storeAll, storeAllTitle());
         storeAllBtn.id = "store-every";
         storeAllBtn.className = "solid";
-        if (blocked) {
+        if (blocked || costBlock) {
           storeAllBtn.disabled = true;
-          storeAllBtn.title = blocked;
+          storeAllBtn.title = blocked || costBlock;
         }
         steps.appendChild(storeAllBtn);
         first = nextPieceIndex();
@@ -4535,9 +5249,9 @@
           storePieceTitle()
         );
         nextBtn.className = "solid";
-        if (blocked) {
+        if (blocked || costBlock) {
           nextBtn.disabled = true;
-          nextBtn.title = blocked;
+          nextBtn.title = blocked || costBlock;
         }
         steps.appendChild(nextBtn);
       }
@@ -4555,6 +5269,10 @@
     }
     if (shareSentence()) {
       showUploadError(shareSentence());
+      return;
+    }
+    if (maxCostBlock()) {
+      showUploadError(maxCostBlock());
       return;
     }
     for (i = 0; i < job.chunks.length; i++) {
@@ -4578,6 +5296,10 @@
       showUploadError(shareSentence());
       return;
     }
+    if (maxCostBlock()) {
+      showUploadError(maxCostBlock());
+      return;
+    }
     if (!left) {
       uploadError("");
       uploadNote("Every piece of the photo you are currently working to upload has already been stored.");
@@ -4596,6 +5318,12 @@
     } else {
       ask += "? You will need to sign each storage transaction manually.";
     }
+    (function () {
+      var parsed = parseMaxCost();
+      if (parsed.kind === "ok") {
+        ask += " Max cost " + quoteMoney(maxCostEthText(parsed.capWei), parsed.capWei) + " (" + P.gweiText(parsed.maxFee) + " gwei).";
+      }
+    })();
     mayAdd(P.factoryOf(chain)).then(function (ok) {
       if (!pieceCapOk(ok, job.chunks.length)) {
         showUploadError(OPEN_SENTENCE);
@@ -4624,19 +5352,29 @@
       return Promise.resolve();
     }
     if (job.chunks[index].status === "mined" && job.chunks[index].address) return Promise.resolve();
+    if (!quiet && maxCostBlock()) {
+      showUploadError(maxCostBlock());
+      return Promise.resolve();
+    }
     return guardPlan(job).then(function () {
       return mayAdd(factory);
     }).then(function (ok) {
       if (!pieceCapOk(ok, job.chunks.length)) throw new Error("open");
       return ensureStoreFunds(1).then(function () {
+        var parsed, ask;
         if (quiet) return;
-        return confirmThen("Store piece " + (index + 1) + " of " + job.chunks.length + "? This does not register the photograph.");
+        ask = "Store piece " + (index + 1) + " of " + job.chunks.length + "? This does not register the photograph.";
+        parsed = parseMaxCost();
+        if (parsed.kind === "ok") {
+          ask += " Max cost " + quoteMoney(maxCostEthText(parsed.capWei), parsed.capWei) + " (" + P.gweiText(parsed.maxFee) + " gwei).";
+        }
+        return confirmThen(ask);
       });
     }).then(function () {
       busy = true;
       paintProgress();
       if (!P.sameAddr(job.wallet, account)) throw new Error("account");
-      return P.deployPlannedChunk(chain, job, index, feeHooks());
+      return P.deployPlannedChunk(chain, job, index, storeHooks());
     }).then(function (result) {
       if (result === "cancel") return;
       feeNote("");
@@ -4777,6 +5515,7 @@
 
   function resume(hash) {
     if (!mine()) { prepareNote("Connect an account that can add a photograph."); return; }
+    clearMaxCost();
     P.planGet(hash, account, chain).then(function (plan) {
       if (!plan) throw new Error("plan");
       return P.reconcilePlan(chain, plan).then(function () { return plan; });
@@ -4811,6 +5550,7 @@
   }
 
   function runRemaining(andRegister) {
+    var hooks = storeHooks();
     function paintStop(err) {
       var i;
       var message = String(err && err.message || "");
@@ -4848,7 +5588,7 @@
     function nextBatch() {
       if (!job) return Promise.resolve();
       if (!remainingPieces()) return finish();
-      return P.deployPieceBatch(chain, job, feeHooks()).then(function () {
+      return P.deployPieceBatch(chain, job, hooks).then(function () {
         paintProgress();
         return nextBatch();
       });

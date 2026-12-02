@@ -312,6 +312,85 @@
     return wei;
   }
 
+  var MAX_COST_WEI = 100n * (10n ** 18n);
+  var MAX_COST_USD_CENTS = 100000000n;
+  var GWEI = 1000000000n;
+
+  function usdToWei(text, rate) {
+    var s = String(text == null ? "" : text).trim();
+    var parts, cents, rateCents;
+    if (!/^\d{1,7}(\.\d{1,2})?$/.test(s)) return null;
+    parts = s.split(".");
+    cents = BigInt(parts[0]) * 100n;
+    if (parts[1]) cents += BigInt(parts[1].length === 1 ? parts[1] + "0" : parts[1]);
+    if (cents <= 0n || cents > MAX_COST_USD_CENTS) return null;
+    rate = Number(rate);
+    if (!(rate > 0) || !isFinite(rate)) return null;
+    rateCents = BigInt(Math.round(rate * 100));
+    if (rateCents <= 0n) return null;
+    return (cents * (10n ** 18n)) / rateCents;
+  }
+
+  function usdFieldFromWei(wei, rate) {
+    var rateCents, cents, dollars, rem;
+    wei = BigInt(wei || 0);
+    rate = Number(rate);
+    if (wei <= 0n || !(rate > 0) || !isFinite(rate)) return "";
+    rateCents = BigInt(Math.round(rate * 100));
+    if (rateCents <= 0n) return "";
+    cents = (wei * rateCents + (10n ** 18n) / 2n) / (10n ** 18n);
+    dollars = cents / 100n;
+    rem = (cents % 100n).toString().padStart(2, "0");
+    if (rem === "00") return dollars.toString();
+    return dollars.toString() + "." + rem;
+  }
+
+  function costWeiOf(text, unit, rate) {
+    var wei;
+    if (unit === "usd") wei = usdToWei(text, rate);
+    else wei = ethToWei(text);
+    if (wei == null) return null;
+    if (wei > MAX_COST_WEI) return null;
+    return wei;
+  }
+
+  function storeGasOf(count, chain) {
+    var gas;
+    count = BigInt(count);
+    if (count <= 0n) return 0n;
+    gas = count * gasPerChunk(chain);
+    return gas + gas / 64n;
+  }
+
+  function maxFeeFromCost(costWei, count, chain) {
+    var gas, fee;
+    costWei = BigInt(costWei);
+    if (costWei <= 0n) return null;
+    gas = storeGasOf(count, chain);
+    if (gas <= 0n) return null;
+    fee = costWei / gas;
+    if (fee <= 0n) return null;
+    return fee;
+  }
+
+  function storeCapWei(feeWei, count, chain) {
+    feeWei = BigInt(feeWei);
+    if (feeWei <= 0n) return 0n;
+    return storeGasOf(count, chain) * feeWei;
+  }
+
+  function gweiText(wei) {
+    var n = BigInt(wei);
+    var whole, milli, frac;
+    if (n <= 0n) return "0";
+    whole = n / GWEI;
+    milli = (n % GWEI) / 1000000n;
+    if (whole > 1000000n) return whole.toString();
+    if (milli === 0n) return whole.toString();
+    frac = milli.toString().padStart(3, "0").replace(/0+$/, "");
+    return whole.toString() + "." + frac;
+  }
+
   function weiToEth(wei) {
     var n = BigInt(wei);
     var whole = n / (10n ** 18n);
@@ -538,6 +617,17 @@
     return bytes[i] * 0x1000000 + (bytes[i + 1] << 16) + (bytes[i + 2] << 8) + bytes[i + 3];
   }
 
+  function isAvif(bytes) {
+    var i, n;
+    if (!bytes || bytes.length < 12) return false;
+    if (bytes[4] !== 0x66 || bytes[5] !== 0x74 || bytes[6] !== 0x79 || bytes[7] !== 0x70) return false;
+    n = bytes.length < 64 ? bytes.length : 64;
+    for (i = 8; i + 4 <= n; i += 4) {
+      if (bytes[i] === 0x61 && bytes[i + 1] === 0x76 && bytes[i + 2] === 0x69 && bytes[i + 3] === 0x66) return true;
+    }
+    return false;
+  }
+
   function photoKind(bytes) {
     if (!bytes || bytes.length < 12) return "";
     if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "jpeg";
@@ -545,6 +635,7 @@
         bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) return "png";
     if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
         bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return "webp";
+    if (isAvif(bytes)) return "avif";
     return "";
   }
 
@@ -572,6 +663,84 @@
       i += len;
     }
     return null;
+  }
+
+  // End offset of the last complete progressive scan. A truncated Huffman
+  // scan is ignored, so a one-piece prefix of a 12-piece file is still a JPEG.
+  function jpegLastScanEnd(bytes) {
+    var n, i, m, seglen, j, last, found;
+    if (!bytes || bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return 0;
+    n = bytes.length;
+    i = 2;
+    last = 0;
+    while (i + 1 < n) {
+      if (bytes[i] !== 0xff) {
+        i += 1;
+        continue;
+      }
+      while (i < n && bytes[i] === 0xff) i += 1;
+      if (i >= n) break;
+      m = bytes[i];
+      i += 1;
+      if (m === 0xd9) {
+        last = i;
+        break;
+      }
+      if (m === 0xda) {
+        if (i + 1 >= n) break;
+        seglen = u16be(bytes, i);
+        if (seglen < 2 || i + seglen > n) break;
+        j = i + seglen;
+        found = false;
+        while (j + 1 < n) {
+          if (bytes[j] === 0xff && bytes[j + 1] !== 0 && !(bytes[j + 1] >= 0xd0 && bytes[j + 1] <= 0xd7)) {
+            found = true;
+            break;
+          }
+          j += 1;
+        }
+        if (!found) break;
+        last = j;
+        i = j;
+        continue;
+      }
+      if (m === 0xd8 || (m >= 0xd0 && m <= 0xd7)) continue;
+      if (i + 1 >= n) break;
+      seglen = u16be(bytes, i);
+      if (seglen < 2) break;
+      i += seglen;
+    }
+    return last;
+  }
+
+  function jpegPrefix(bytes) {
+    var end, out;
+    if (!bytes || bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+    end = jpegLastScanEnd(bytes);
+    if (end < 16) return null;
+    if (bytes[bytes.length - 2] === 0xff && bytes[bytes.length - 1] === 0xd9) return bytes;
+    out = new Uint8Array(end + 2);
+    out.set(bytes.subarray(0, end));
+    out[end] = 0xff;
+    out[end + 1] = 0xd9;
+    return out;
+  }
+
+  function concatContiguous(parts) {
+    var n = 0, len = 0, j, out, off;
+    if (!parts) return null;
+    while (n < parts.length && parts[n]) {
+      len += parts[n].length;
+      n += 1;
+    }
+    if (!n) return null;
+    out = new Uint8Array(len);
+    off = 0;
+    for (j = 0; j < n; j++) {
+      out.set(parts[j], off);
+      off += parts[j].length;
+    }
+    return out;
   }
 
   function pngBounds(bytes) {
@@ -611,10 +780,50 @@
     return { width: w, height: h };
   }
 
+  function avifBounds(bytes) {
+    var found = null;
+    function walk(start, end) {
+      var o, size, hdr, inner, t0, t1, t2, t3, w, h;
+      o = start;
+      while (!found && o + 8 <= end) {
+        size = u32be(bytes, o);
+        hdr = 8;
+        if (size === 1) {
+          if (o + 16 > end) break;
+          hdr = 16;
+          if (u32be(bytes, o + 8)) break;
+          size = u32be(bytes, o + 12);
+        } else if (size === 0) size = end - o;
+        if (size < hdr || o + size > end) break;
+        t0 = bytes[o + 4];
+        t1 = bytes[o + 5];
+        t2 = bytes[o + 6];
+        t3 = bytes[o + 7];
+        if (t0 === 0x69 && t1 === 0x73 && t2 === 0x70 && t3 === 0x65 && size >= hdr + 12) {
+          w = u32be(bytes, o + hdr + 4);
+          h = u32be(bytes, o + hdr + 8);
+          if (w && h) found = { width: w, height: h };
+        } else {
+          inner = o + hdr;
+          if (t0 === 0x6d && t1 === 0x65 && t2 === 0x74 && t3 === 0x61) inner += 4;
+          if ((t0 === 0x6d && t1 === 0x65 && t2 === 0x74 && t3 === 0x61) ||
+              (t0 === 0x69 && t1 === 0x70 && t2 === 0x72 && t3 === 0x70) ||
+              (t0 === 0x69 && t1 === 0x70 && t2 === 0x63 && t3 === 0x6f)) {
+            walk(inner, o + size);
+          }
+        }
+        o += size;
+      }
+    }
+    walk(0, bytes.length);
+    return found;
+  }
+
   function photoBounds(bytes, kind) {
     if (kind === "jpeg") return jpegBounds(bytes);
     if (kind === "png") return pngBounds(bytes);
     if (kind === "webp") return webpBounds(bytes);
+    if (kind === "avif") return avifBounds(bytes);
     return null;
   }
 
@@ -726,6 +935,140 @@
       });
     }
     return step(0);
+  }
+
+  function histPct(arr, hundred) {
+    var copy, i;
+    if (!arr || !arr.length) return 0n;
+    copy = arr.slice().sort(function (a, b) {
+      return a < b ? -1 : a > b ? 1 : 0;
+    });
+    i = Math.floor((copy.length - 1) * hundred / 100);
+    if (i < 0) i = 0;
+    if (i >= copy.length) i = copy.length - 1;
+    return copy[i];
+  }
+
+  function parseFeeHistory(res) {
+    var bases = [];
+    var past = [];
+    var tip50 = [];
+    var tip75 = [];
+    var i, row, nextBase;
+    if (!res || !res.baseFeePerGas || !res.baseFeePerGas.length) throw new Error("fee");
+    for (i = 0; i < res.baseFeePerGas.length; i++) bases.push(u256(res.baseFeePerGas[i]));
+    nextBase = bases[bases.length - 1];
+    past = bases.length > 1 ? bases.slice(0, -1) : bases.slice();
+    if (res.reward) {
+      for (i = 0; i < res.reward.length; i++) {
+        row = res.reward[i];
+        if (!row || !row.length) continue;
+        if (row[1] != null) tip50.push(u256(row[1]));
+        if (row[2] != null) tip75.push(u256(row[2]));
+        else if (row[1] != null) tip75.push(u256(row[1]));
+      }
+    }
+    return {
+      nextBase: nextBase,
+      p10: histPct(past, 10),
+      p50: histPct(past, 50),
+      p75: histPct(past, 75),
+      tip50: histPct(tip50, 50) || GWEI,
+      tip75: histPct(tip75, 75) || FLOOR_WEI_PER_GAS
+    };
+  }
+
+  // Recent base fees and priority tips from the same RPCs used for the quote.
+  // 100 blocks is a short window; the wait sentence is a heuristic, not a forecast.
+  function feeHistoryOf(chain) {
+    return firstOk(chain, function (url) {
+      return rpc(url, "eth_feeHistory", ["0x64", "latest", [10, 50, 75]]).then(parseFeeHistory);
+    }).catch(function () {
+      return firstOk(chain, function (url) {
+        return rpc(url, "eth_feeHistory", ["0x14", "latest", [10, 50, 75]]).then(parseFeeHistory);
+      });
+    }).catch(function () {
+      return readNextBaseFee(chain).then(function (next) {
+        return {
+          nextBase: next,
+          p10: next / 2n,
+          p50: next,
+          p75: next + next / 8n,
+          tip50: GWEI,
+          tip75: FLOOR_WEI_PER_GAS
+        };
+      });
+    });
+  }
+
+  function storeTip(maxFee, hist) {
+    var tip = GWEI;
+    maxFee = BigInt(maxFee);
+    if (maxFee <= 0n) return 0n;
+    if (hist && hist.tip50 > 0n) tip = hist.tip50;
+    if (tip < 100000000n) tip = 100000000n;
+    if (tip > FLOOR_WEI_PER_GAS) tip = FLOOR_WEI_PER_GAS;
+    if (tip > maxFee) tip = maxFee;
+    return tip;
+  }
+
+  // Wait copy compares maxFeePerGas to recent eth_feeHistory: next base + 75th
+  // percentile tip (fast), median base + median tip, and the 10th percentile base.
+  // It is a heuristic from about 100 recent blocks, not a guaranteed inclusion time.
+  function waitCopy(maxFee, hist) {
+    var fast, mid, low;
+    if (maxFee == null || !hist) return "";
+    maxFee = BigInt(maxFee);
+    fast = hist.nextBase + (hist.tip75 || 0n);
+    mid = (hist.p50 || 0n) + (hist.tip50 || 0n);
+    low = hist.p10 || 0n;
+    if (mid > fast) mid = fast;
+    if (low > mid) low = mid;
+    if (maxFee >= fast) return "Likely within a few minutes";
+    if (maxFee >= mid) return "Likely within an hour";
+    if (maxFee >= low) return "May take several hours; common overnight";
+    return "May wait a day or more";
+  }
+
+  function waitWarn(maxFee, hist) {
+    if (maxFee == null || !hist) return "";
+    if (BigInt(maxFee) < hist.nextBase) {
+      return "This ceiling is below the current base fee, so the transaction cannot land until the base fee falls.";
+    }
+    return "";
+  }
+
+  function eip1559Fields(tx, kind) {
+    var out = {};
+    var maxFee, tip;
+    if (kind !== "create" && kind !== "createPieces") {
+      if (tx && (tx.maxFeePerGas != null || tx.maxPriorityFeePerGas != null)) throw new Error("fee");
+      return out;
+    }
+    if (!tx) return out;
+    if (tx.maxFeePerGas != null) {
+      if (typeof tx.maxFeePerGas !== "string" || !/^0x[0-9a-fA-F]+$/.test(tx.maxFeePerGas)) throw new Error("fee");
+      if (tx.maxFeePerGas.length > 66) throw new Error("fee");
+      maxFee = BigInt(tx.maxFeePerGas);
+      if (maxFee <= 0n) throw new Error("fee");
+      out.maxFeePerGas = hexQty(maxFee);
+    }
+    if (tx.maxPriorityFeePerGas != null) {
+      if (typeof tx.maxPriorityFeePerGas !== "string" || !/^0x[0-9a-fA-F]+$/.test(tx.maxPriorityFeePerGas)) throw new Error("fee");
+      if (tx.maxPriorityFeePerGas.length > 66) throw new Error("fee");
+      tip = BigInt(tx.maxPriorityFeePerGas);
+      if (tip <= 0n) throw new Error("fee");
+      if (out.maxFeePerGas && tip > BigInt(out.maxFeePerGas)) throw new Error("fee");
+      out.maxPriorityFeePerGas = hexQty(tip);
+    }
+    if (out.maxPriorityFeePerGas && !out.maxFeePerGas) throw new Error("fee");
+    return out;
+  }
+
+  function withStoreFees(tx, note) {
+    if (note && note.maxFeePerGas) tx.maxFeePerGas = note.maxFeePerGas;
+    if (note && note.maxPriorityFeePerGas) tx.maxPriorityFeePerGas = note.maxPriorityFeePerGas;
+    return tx;
   }
 
   function splitChunks(bytes, cap) {
@@ -863,7 +1206,7 @@
     return sel("sealBook") + padAddr(stored);
   }
 
-  function chunksAt(url, plate) {
+  function chunksAt(url, plate, onPrefix) {
     return ethCall(url, plate, sel("chunkCount")).then(function (hex) {
       var n = Number(u256(hex));
       var parts = [];
@@ -871,6 +1214,14 @@
       var width, w, jobs;
       if (!n || n > CONTRACT_CHUNKS) throw new Error("chunks");
       // A few pieces at a time. The caller still checks the content hash.
+      function paintPrefix() {
+        var contig, pre;
+        if (typeof onPrefix !== "function") return;
+        contig = concatContiguous(parts);
+        pre = contig && jpegPrefix(contig);
+        if (!pre) return;
+        try { onPrefix(pre); } catch (e) {}
+      }
       function one() {
         var i = next;
         if (i >= n) return Promise.resolve();
@@ -883,6 +1234,7 @@
           var raw = payloadOfCode(code);
           if (!raw || !raw.length || raw.length > CHUNK) throw new Error("chunk");
           parts[i] = new Uint8Array(raw);
+          paintPrefix();
           return one();
         });
       }
@@ -907,12 +1259,12 @@
     });
   }
 
-  function reassemble(chain, plate, expectHash) {
+  function reassemble(chain, plate, expectHash, onPrefix) {
     var urls = endpoints(chain);
     var want = String(expectHash || "").toLowerCase();
     function step(i) {
       if (i >= urls.length) return Promise.reject(new Error("hash"));
-      return chunksAt(urls[i], plate).then(function (bytes) {
+      return chunksAt(urls[i], plate, onPrefix).then(function (bytes) {
         if (contentHash(bytes) !== want) throw new Error("mismatch");
         return bytes;
       }).catch(function (err) {
@@ -1339,6 +1691,11 @@
         if (!/^0x[0-9a-fA-F]+$/.test(nonceHex)) throw new Error("nonce");
         if (BigInt(nonceHex) !== 0n) out.nonce = nonceHex;
       }
+      (function () {
+        var fees = eip1559Fields(tx, kind);
+        if (fees.maxFeePerGas) out.maxFeePerGas = fees.maxFeePerGas;
+        if (fees.maxPriorityFeePerGas) out.maxPriorityFeePerGas = fees.maxPriorityFeePerGas;
+      })();
       if (typeof tx.onSend === "function") tx.onSend();
       if (local) return sendLocal(out);
       return eth.request({ method: "eth_sendTransaction", params: [out] });
@@ -1432,6 +1789,11 @@
     });
   }
 
+  function holdForFee(chain, set, note) {
+    if (note && note.maxFeePerGas) return Promise.resolve();
+    return waitForFee(chain, set, note && note.onWait);
+  }
+
   function waitForFee(chain, set, onWait) {
     var spins = 0;
     function step() {
@@ -1466,17 +1828,17 @@
   function deployChunk(chain, set, tx, hooks) {
     var note = hooks || {};
     if (!set || !set.trace || !tx || !tx.from || !tx.data) return Promise.reject(new Error("chunk"));
-    return waitForFee(chain, set, note.onWait).then(function () {
+    return holdForFee(chain, set, note).then(function () {
       return chunkGasLimit(chain, tx.from, tx.data);
     }).then(function (gas) {
       set.trace.push({ at: "send", gas: gas });
-      return send(chain, {
+      return send(chain, withStoreFees({
         kind: "create",
         data: tx.data,
         from: tx.from,
         gas: gas,
         onSend: note.onSend
-      }).then(function (hash) {
+      }, note)).then(function (hash) {
         return waitReceipt(chain, hash).then(function (rec) {
           return readBlock(chain, rec.blockNumber).then(function (block) {
             var included = u256(block.baseFeePerGas);
@@ -2581,11 +2943,11 @@
           trace: []
         };
         if (!helper && !note.local) return Promise.reject(new Error("batch"));
-        return waitForFee(chain, set, note.onWait).then(function () {
+        return holdForFee(chain, set, note).then(function () {
           if (helper) return estimateCall(chain, plan.wallet, helper, data).then(function (got) { return got.gas; });
           return chunkGasLimit(chain, plan.wallet, data);
         }).then(function (gas) {
-          return send(chain, helper ? {
+          return send(chain, withStoreFees(helper ? {
             kind: "createPieces",
             data: data,
             to: helper,
@@ -2601,7 +2963,7 @@
             nonce: nonce,
             local: note.local === true,
             onSend: note.onSend
-          }).then(function (hash) {
+          }, note)).then(function (hash) {
             chunk.tx = hash;
             chunk.status = "submitted";
             return planSave(plan).then(function () { return hash; });
@@ -2747,7 +3109,7 @@
         trace: []
       };
       if (note.onEstimate) note.onEstimate();
-      return waitForFee(chain, set, note.onWait).then(function () {
+      return holdForFee(chain, set, note).then(function () {
         return chooseBatch(chain, plan.wallet, helper, indexes, plan);
       }).then(function (choice) {
         var i;
@@ -2768,14 +3130,14 @@
         // The next group has to use the next number. A wallet on this local chain reused 0.
         if (pair[1] !== pair[0]) throw new Error("nonce");
         if (note.onSend) note.onSend();
-        return send(chain, {
+        return send(chain, withStoreFees({
           kind: "createPieces",
           data: picked.data,
           to: helper,
           from: plan.wallet,
           gas: picked.gas,
           nonce: pair[0]
-        });
+        }, note));
       }).then(function (hash) {
         var i;
         for (i = 0; i < picked.k; i++) {
@@ -3198,6 +3560,7 @@
     if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "image/png";
     if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) return "image/gif";
     if (bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[8] === 0x57 && bytes[9] === 0x45) return "image/webp";
+    if (isAvif(bytes)) return "image/avif";
     return "";
   }
 
@@ -3313,6 +3676,18 @@
     bpsOf: bpsOf,
     ethToWei: ethToWei,
     weiToEth: weiToEth,
+    usdToWei: usdToWei,
+    usdFieldFromWei: usdFieldFromWei,
+    costWeiOf: costWeiOf,
+    storeGasOf: storeGasOf,
+    maxFeeFromCost: maxFeeFromCost,
+    storeCapWei: storeCapWei,
+    gweiText: gweiText,
+    feeHistoryOf: feeHistoryOf,
+    storeTip: storeTip,
+    waitCopy: waitCopy,
+    waitWarn: waitWarn,
+    eip1559Fields: eip1559Fields,
     ethUsd: ethUsd,
     usdText: usdText,
     moneyText: moneyText,
@@ -3340,6 +3715,7 @@
     encodeAddChunks: encodeAddChunks,
     encodeSealBook: encodeSealBook,
     minedAddrs: minedAddrs,
+    jpegPrefix: jpegPrefix,
     reassemble: reassemble,
     readFields: readFields,
     parsePlate: parsePlate,

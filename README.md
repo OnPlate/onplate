@@ -155,4 +155,8 @@ Sepolia factory `0x851eafe44d877D8A112eafb1cAF2A31Aca0d60CF`. Piece helper `0xc6
 
 Later ideas (clone factory after Glamsterdam, CREATE2 editions, a gated fundraiser) are in `PLANS.md`.
 
+## Optional imprint path
+
+A separate factory can store an OPIM v2 seed of a 512×512 high-quality JPEG (about 56–72 KB, q≈80) instead of the original ~220 KB file. Reconstruction is a published Huffman + integer-DCT decoder. A 2 KB seed is only a sketch. Those contracts do not call or write the live OnPlate factory. Spec, quality sheets, and costs are in `IMPRINT.md`. Local reconstruct: `web/imprint.html` and `node script/imprint-decode.js SEED.opim OUT.png`. Side-by-side sheets: `web/imprint-compare.html`.
+
 The license is MIT.

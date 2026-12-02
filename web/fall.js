@@ -131,6 +131,7 @@
     if (b.length >= 8 && b[0] === 137 && b[1] === 80 && b[2] === 78 && b[3] === 71) return "image/png";
     if (b[0] === 71 && b[1] === 73 && b[2] === 70) return "image/gif";
     if (b.length >= 12 && b[0] === 82 && b[8] === 87) return "image/webp";
+    if (b.length >= 12 && b[4] === 102 && b[5] === 116 && b[6] === 121 && b[7] === 112 && b[8] === 97 && b[9] === 118 && b[10] === 105 && b[11] === 102) return "image/avif";
     return "";
   }
 

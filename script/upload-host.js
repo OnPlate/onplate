@@ -705,12 +705,13 @@ async function waitReceipt(url, hash) {
 }
 
 function signLegacy(priv, tx) {
+  const value = tx.value != null ? tx.value : 0n;
   const unsigned = rlpList([
     rlpUint(tx.nonce),
     rlpUint(tx.gasPrice),
     rlpUint(tx.gas),
     rlpAddr(tx.to),
-    rlpUint(0),
+    rlpUint(value),
     rlpBytes(hexToBytes(tx.data)),
     rlpUint(tx.chainId),
     rlpUint(0),
@@ -724,7 +725,7 @@ function signLegacy(priv, tx) {
     rlpUint(tx.gasPrice),
     rlpUint(tx.gas),
     rlpAddr(tx.to),
-    rlpUint(0),
+    rlpUint(value),
     rlpBytes(hexToBytes(tx.data)),
     rlpUint(v),
     rlpUint(sig.r),
