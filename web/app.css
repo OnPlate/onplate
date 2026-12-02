@@ -160,7 +160,10 @@ button.solid { padding: 0.7rem 1.15rem; margin: 1.4rem 0 0.35rem; }
 #session-on button { color: #4e6356; padding: 0; }
 #session-on #session-account { overflow-wrap: anywhere; color: #1b2c22; transition: opacity 280ms linear; }
 #session-on #session-account.fade { opacity: 0; }
-#prepare.working { animation: prepare-pulse 1.2s ease-in-out infinite; }
+#prepare.working {
+  animation: prepare-pulse 1.2s ease-in-out infinite;
+  -webkit-animation: prepare-pulse 1.2s ease-in-out infinite;
+}
 @keyframes prepare-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.55; }
@@ -330,8 +333,10 @@ span.is-packing {
   font-variant-ligatures: none;
   font-feature-settings: "liga" 0, "clig" 0, "calt" 0;
 }
-.is-packing .pack-dots {
+.is-packing .pack-dots,
+#prepare.working .pack-dots {
   animation: pack-ellipsis 1.6s infinite;
+  -webkit-animation: pack-ellipsis 1.6s infinite;
 }
 .pack-dots span {
   display: inline-block;
@@ -932,9 +937,14 @@ footer.foot .byline a {
   #prepare, #steps button.solid, #register-steps button.solid { display: inline-block; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #prepare.working { animation: none; }
-  .is-packing .pack-dots {
+  #prepare.working {
     animation: none;
+    -webkit-animation: none;
+  }
+  .is-packing .pack-dots,
+  #prepare.working .pack-dots {
+    animation: none;
+    -webkit-animation: none;
     width: 1.02em;
   }
 }

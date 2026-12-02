@@ -89,12 +89,34 @@
     paintPrepare();
   }
 
+  function fillBuildingLabel(node, word) {
+    var dots, i, mark;
+    if (!node) return;
+    node.replaceChildren();
+    node.appendChild(document.createTextNode(word));
+    dots = document.createElement("span");
+    dots.className = "pack-dots";
+    dots.setAttribute("aria-hidden", "true");
+    for (i = 0; i < 3; i++) {
+      mark = document.createElement("span");
+      mark.textContent = ".";
+      dots.appendChild(mark);
+    }
+    node.appendChild(dots);
+  }
+
   function paintPrepare() {
     var node = document.getElementById("prepare");
     if (!node) return;
     node.classList.toggle("working", preparing);
     node.setAttribute("aria-busy", preparing ? "true" : "false");
-    node.textContent = preparing ? "Preparing…" : (didPrepare ? "Redo Prepare" : "Prepare");
+    if (preparing) {
+      node.setAttribute("aria-label", "Preparing");
+      fillBuildingLabel(node, "Preparing");
+    } else {
+      node.removeAttribute("aria-label");
+      node.textContent = didPrepare ? "Redo Prepare" : "Prepare";
+    }
     node.disabled = preparing || !!sizeGate;
     if (preparing) node.removeAttribute("title");
     else if (sizeGate) node.title = sizeGate;
@@ -3638,7 +3660,6 @@
   }
 
   function paintPackingCap(node, packed) {
-    var dots, i, mark;
     if (!node) return;
     if (packed && packed.file) {
       node.classList.remove("is-packing");
@@ -3649,17 +3670,7 @@
     if (node.classList.contains("is-packing")) return;
     node.classList.add("is-packing");
     node.setAttribute("aria-label", "Packing");
-    node.replaceChildren();
-    node.appendChild(document.createTextNode("Packing"));
-    dots = document.createElement("span");
-    dots.className = "pack-dots";
-    dots.setAttribute("aria-hidden", "true");
-    for (i = 0; i < 3; i++) {
-      mark = document.createElement("span");
-      mark.textContent = ".";
-      dots.appendChild(mark);
-    }
-    node.appendChild(dots);
+    fillBuildingLabel(node, "Packing");
   }
 
   function matchedHidden() {
@@ -3698,7 +3709,7 @@
     var quote;
     if (!file || packWeiPerGas == null) return "";
     try {
-      quote = P.storeQuote(Math.ceil(file.size / P.CHUNK), packWeiPerGas, "mainnet");
+      quote = P.storeQuote(Math.ceil(file.size / P.CHUNK), packWeiPerGas, chain);
     } catch (e) {
       return "";
     }
@@ -3713,7 +3724,7 @@
   }
 
   function loadPackPrice() {
-    return P.mainnetGasPrice().then(function (price) {
+    return P.chainGasPrice(chain).then(function (price) {
       var input = document.getElementById("file");
       var orig = input && input.files && input.files[0];
       var panel = document.getElementById("pack");
@@ -5898,7 +5909,6 @@
         if (view) {
           ev.preventDefault();
           key = view.getAttribute("data-pack") || packKeyFrom(view);
-          pickPack(key);
           openPackDialog(key);
           return;
         }
