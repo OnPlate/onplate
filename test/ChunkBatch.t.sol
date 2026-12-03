@@ -156,13 +156,98 @@ contract ChunkBatchTest is Test {
         assertEq(address(batch).balance, 0);
     }
 
-    function test_RefundReenterWithoutCatchReverts() public {
+    function test_RefundReenterLeavesDust() public {
+        BatchBurster burster = new BatchBurster(batch);
+        bytes[] memory initCodes = new bytes[](1);
+        initCodes[0] = _init(hex"11");
+        uint256 nonce = vm.getNonce(address(batch));
+        address predicted = vm.computeCreateAddress(address(batch), nonce);
+        vm.deal(address(burster), 1 ether);
+        burster.go{value: 0.2 ether}(initCodes);
+        assertEq(batch.maker(predicted), address(burster));
+        assertEq(address(batch).balance, 0.2 ether);
+    }
+
+    function test_ContractWalletWithoutReceiveStillStores() public {
+        NoReceiveWallet wallet = new NoReceiveWallet();
+        bytes[] memory initCodes = new bytes[](1);
+        initCodes[0] = _init(hex"22");
+        uint256 nonce = vm.getNonce(address(batch));
+        address predicted = vm.computeCreateAddress(address(batch), nonce);
+        vm.deal(address(wallet), 1 ether);
+        wallet.go{value: 0.3 ether}(batch, initCodes);
+        assertEq(batch.maker(predicted), address(wallet));
+        assertEq(address(batch).balance, 0.3 ether);
+        assertEq(batch.unclaimed(address(wallet)), 0.3 ether);
+        bytes[] memory next = new bytes[](1);
+        next[0] = _init(hex"33");
+        uint256 before = address(this).balance;
+        batch.createPieces(next);
+        assertEq(address(batch).balance, 0.3 ether);
+        assertEq(address(this).balance, before);
+        assertEq(batch.unclaimed(address(wallet)), 0.3 ether);
+        vm.prank(address(wallet));
+        batch.claimRefund();
+        assertEq(address(batch).balance, 0.3 ether);
+        assertEq(batch.unclaimed(address(wallet)), 0.3 ether);
+    }
+
+    function test_RefundReenterLeavesDustUnclaimed() public {
         BatchBurster burster = new BatchBurster(batch);
         bytes[] memory initCodes = new bytes[](1);
         initCodes[0] = _init(hex"11");
         vm.deal(address(burster), 1 ether);
-        vm.expectRevert(ChunkBatch.RefundFailed.selector);
         burster.go{value: 0.2 ether}(initCodes);
+        assertEq(address(batch).balance, 0.2 ether);
+        assertEq(batch.unclaimed(address(burster)), 0.2 ether);
+        bytes[] memory next = new bytes[](1);
+        next[0] = _init(hex"44");
+        uint256 before = address(this).balance;
+        batch.createPieces{value: 1 ether}(next);
+        assertEq(address(this).balance, before);
+        assertEq(address(batch).balance, 0.2 ether);
+        assertEq(batch.unclaimed(address(burster)), 0.2 ether);
+    }
+
+    function test_ClaimRefundPaysWhenCallerCanReceive() public {
+        ToggleWallet wallet = new ToggleWallet();
+        bytes[] memory initCodes = new bytes[](1);
+        initCodes[0] = _init(hex"55");
+        vm.deal(address(wallet), 1 ether);
+        wallet.go{value: 0.1 ether}(batch, initCodes);
+        assertEq(batch.unclaimed(address(wallet)), 0.1 ether);
+        assertEq(address(batch).balance, 0.1 ether);
+        wallet.setAccept(true);
+        uint256 before = address(wallet).balance;
+        wallet.claim(batch);
+        assertEq(batch.unclaimed(address(wallet)), 0);
         assertEq(address(batch).balance, 0);
+        assertEq(address(wallet).balance, before + 0.1 ether);
+    }
+}
+
+contract ToggleWallet {
+    bool public accept;
+
+    function setAccept(bool on) external {
+        accept = on;
+    }
+
+    receive() external payable {
+        if (!accept) revert("no");
+    }
+
+    function go(ChunkBatch batch, bytes[] calldata initCodes) external payable {
+        batch.createPieces{value: msg.value}(initCodes);
+    }
+
+    function claim(ChunkBatch batch) external {
+        batch.claimRefund();
+    }
+}
+
+contract NoReceiveWallet {
+    function go(ChunkBatch batch, bytes[] calldata initCodes) external payable {
+        batch.createPieces{value: msg.value}(initCodes);
     }
 }

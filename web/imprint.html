@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' https: http://127.0.0.1:8545 http://localhost:8545">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' https: http://127.0.0.1:8545 http://localhost:8545">
 <title>OnPlate imprint — reconstruct a seed</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css?v=29">
@@ -31,7 +32,7 @@
   <p id="meta"></p>
 </main>
 <script src="keccak.js?v=1"></script>
-<script src="chain.js?v=23"></script>
+<script src="chain.js?v=24"></script>
 <script src="imprint-codec.js?v=4"></script>
 <script src="imprint-page.js?v=5"></script>
 </body>

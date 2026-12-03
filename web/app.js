@@ -1,4 +1,4 @@
-/* Hosted page. Reads the factory. Store every piece sends groups through the batch contract, and each group asks the wallet. Register asks once per linking transaction. Agent / script copies one prompt and a local zip of that prompt, the JPEG, and the thumbnail. The page does not hold a key, install Foundry, or run forge. */
+/* Hosted page. Reads the factory. Store every piece sends groups through the batch contract, and each group asks the wallet. Register asks once per linking transaction. Agent / script copies one prompt and a local zip of that prompt, the JPEG, and the thumbnail. The sender is script/upload-host.js in the git clone, not in the zip. The page does not hold a key, install Foundry, or run forge. */
 (function () {
   if (window.top !== window.self) {
     document.documentElement.replaceChildren();
@@ -2929,8 +2929,8 @@
   }
 
   function quotePieceCount() {
-    if (job && job.chunks && job.chunks.length) return job.chunks.length;
-    return 0;
+    if (!job || !job.chunks || !job.chunks.length) return 0;
+    return remainingPieces();
   }
 
   function parseMaxCost() {
@@ -3700,8 +3700,8 @@
 
   function packName(key) {
     var opt = key === "store" ? packStore : key === "close" ? packClose : null;
-    if (key === "store") return packKindName(opt && opt.file, "Open AVIF");
-    if (key === "close") return packKindName(opt && opt.file, "Matched AVIF");
+    if (key === "store") return packKindName(opt && opt.file, "Open AVIF copy");
+    if (key === "close") return packKindName(opt && opt.file, "Matched AVIF copy");
     return "Original";
   }
 
@@ -4331,7 +4331,7 @@
       other = "USD price is still loading.";
     }
     alt.textContent = other ? "About " + other : "";
-    ceil.textContent = "Ceiling " + P.gweiText(parsed.maxFee) + " gwei. At most " + quoteMoney(maxCostEthText(parsed.capWei), parsed.capWei) + " to store these pieces.";
+    ceil.textContent = "Ceiling " + P.gweiText(parsed.maxFee) + " gwei. At most " + quoteMoney(maxCostEthText(parsed.capWei), parsed.capWei) + (parsed.count === (job && job.chunks ? job.chunks.length : parsed.count) ? " to store these pieces." : " to store the remaining pieces.");
     copy = P.waitCopy(parsed.maxFee, feeHist);
     extra = P.waitWarn(parsed.maxFee, feeHist);
     wait.textContent = copy ? copy + ". Estimate only." : (feeHistWait ? "Reading recent gas…" : "");
@@ -4712,6 +4712,12 @@
     return cmd;
   }
 
+  function pageCommit() {
+    var c = globalThis.OnPlateCommit;
+    if (typeof c === "string" && /^[0-9a-f]{40}$/i.test(c)) return c.toLowerCase();
+    return "";
+  }
+
   // One prompt for every machine. Install Foundry and create the onplate keystore
   // only when they are missing. The password is typed once in the agent's terminal.
   // ARTIST stays the royalty recipient. OWNER stays the connected wallet and will own the photograph.
@@ -4722,9 +4728,15 @@
     var lines;
     if (!cmd) return "";
     lines = [
-      "I want to upload a photograph to OnPlate. Work in the OnPlate project on this machine, the folder that already contains script/upload-host.js. Do not download the script, and do not look for a public copy.",
+      "I want to upload a photograph to OnPlate.",
       "",
-      "This click downloaded onplate-upload.zip. Unzip it. It holds prompt.txt, the JPEG named in IMAGE, and upload-thumb.png.",
+      "script/upload-host.js lives in the OnPlate git repository. It is not in onplate-upload.zip, and this website does not serve it. A hash printed next to a download is not a check.",
+      pageCommit()
+        ? "If this machine already has a git clone of https://github.com/OnPlate/onplate that contains script/upload-host.js, work in that folder and run: git checkout " + pageCommit() + " . If it does not, clone https://github.com/OnPlate/onplate.git , cd into it, and run: git checkout " + pageCommit() + " . That commit is the one this page was built from."
+        : "If this machine already has a git clone of https://github.com/OnPlate/onplate that contains script/upload-host.js, work in that folder. If it does not, clone https://github.com/OnPlate/onplate.git and work in that folder.",
+      "Do not curl, wget, npm, or otherwise download upload-host.js. Do not look for a gist or a public copy of the script.",
+      "",
+      "This click downloaded onplate-upload.zip. Unzip it. It holds prompt.txt, the photograph named in IMAGE, and upload-thumb.png. It does not hold the sender.",
       "",
       "Use the terminal session you already have. I will type the keystore password there when you add --broadcast. Do not open a new window, a dialog, or a browser. Do not ask me to paste the password into the chat. Do not put the password on a command line, in a file, or in an environment variable. Do not use --password, --password-file, /dev/stdin, or a tmpfs file for the password. Do not read or print the private key. If the send prints that one step is left, the check already worked. Show me that next-step command as the one action I still take. Do not describe it as a failure. I will copy it into a new terminal window and type the password once.",
       "",
@@ -5051,7 +5063,7 @@
       }
       copyPlain(text, copyKitNote("Prompt copied.", text), promptBtn);
     });
-    host.appendChild(copyBlock(promptBtn, "Paste this into an agent that can use a terminal, such as Grok Build or Claude Code. The same prompt installs Foundry and creates the onplate keystore when they are missing, then stores this photograph. A zip downloads with the prompt, the JPEG, and the thumbnail. The password is typed once when the send starts. If the agent cannot take that password, it gives you one command to copy into a new terminal window."));
+    host.appendChild(copyBlock(promptBtn, "Paste this into an agent that can use a terminal, such as Grok Build or Claude Code. The zip is the photograph kit. The sender is script/upload-host.js in a git clone of github.com/OnPlate/onplate; this website does not serve that file. The prompt tells the agent to use a clone you already have, or to clone that repository, then store this photograph. The password is typed once when the send starts. If the agent cannot take that password, it gives you one command to copy into a new terminal window."));
     pre = el("pre", "");
     pre.className = "command";
     pre.id = "script-command";
@@ -5765,7 +5777,7 @@
     field = input.closest ? input.closest(".field") : input.parentNode;
     help = field && field.querySelector ? field.querySelector(".help") : null;
     if (help) {
-      help.textContent = "Paste an Ethereum address starting with 0x. It receives the artist royalty. Required when that royalty is above zero.";
+      help.textContent = "Paste an Ethereum address starting with 0x. It receives the artist royalty, not title. Required when that royalty is above zero.";
     }
     if (document.getElementById("artist-use")) return;
     btn = el("button", "Use the connected wallet");

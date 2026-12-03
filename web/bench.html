@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' https: http://127.0.0.1:8545 http://localhost:8545">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' https: http://127.0.0.1:8545 http://localhost:8545">
 <title>OnPlate Hall</title>
 <meta name="description" content="OnPlate is a factory for 1/1 on-chain photographs. The full file sits in chunk contracts on the same chain.">
 <meta property="og:title" content="OnPlate">
@@ -52,7 +53,7 @@
       <img id="preview-img" alt="">
     </figure>
     <div id="pack" hidden>
-      <p class="help pack-ask">Original is the full photograph. Open AVIF fills four pieces. Matched AVIF keeps roughly the older WebP look, usually in three pieces.</p>
+      <p class="help pack-ask">Original is the file you dropped. Open AVIF and Matched AVIF are smaller copies of that photograph. Storing a copy puts that copy on-chain. Storing Original puts the file you dropped on-chain.</p>
       <div class="pack-pair" role="radiogroup" aria-label="Which file to store">
         <div class="pack-card" id="pack-orig-wrap" data-pack="orig">
           <figure id="pack-orig-fig" class="pack-choice" role="radio" tabindex="0" aria-checked="false" aria-label="Use original" data-pack="orig">
@@ -65,20 +66,20 @@
           <button type="button" class="pack-view" data-pack="orig">Look closer</button>
         </div>
         <div class="pack-card is-selected" id="pack-store-wrap" data-pack="store" hidden>
-          <figure id="pack-store-fig" class="pack-choice" role="radio" tabindex="0" aria-checked="true" aria-label="Use Open AVIF" data-pack="store">
-            <img id="pack-store" alt="Open AVIF">
+          <figure id="pack-store-fig" class="pack-choice" role="radio" tabindex="0" aria-checked="true" aria-label="Use Open AVIF copy" data-pack="store">
+            <img id="pack-store" alt="Open AVIF copy">
             <figcaption>
-              <strong id="pack-store-title">Open AVIF</strong>
+              <strong id="pack-store-title">Open AVIF copy</strong>
               <span id="pack-store-cap"></span>
             </figcaption>
           </figure>
           <button type="button" class="pack-view" data-pack="store">Look closer</button>
         </div>
         <div class="pack-card" id="pack-close-wrap" data-pack="close" hidden>
-          <figure id="pack-close-fig" class="pack-choice" role="radio" tabindex="0" aria-checked="false" aria-label="Use Matched AVIF" data-pack="close">
-            <img id="pack-close" alt="Matched AVIF">
+          <figure id="pack-close-fig" class="pack-choice" role="radio" tabindex="0" aria-checked="false" aria-label="Use Matched AVIF copy" data-pack="close">
+            <img id="pack-close" alt="Matched AVIF copy">
             <figcaption>
-              <strong id="pack-close-title">Matched AVIF</strong>
+              <strong id="pack-close-title">Matched AVIF copy</strong>
               <span id="pack-close-cap"></span>
             </figcaption>
           </figure>
@@ -105,8 +106,8 @@
         <input id="artist-bps" value="7.0">
       </div>
       <div class="field">
-        <label for="artist">Recipient</label>
-        <p class="help">Paste an Ethereum address starting with 0x. It receives the artist royalty. Required when that royalty is above zero.</p>
+        <label for="artist">Artist royalty address</label>
+        <p class="help">Paste an Ethereum address starting with 0x. It receives the artist royalty, not title. Required when that royalty is above zero.</p>
         <input id="artist" spellcheck="false">
       </div>
       <p id="dev" class="quiet"></p>
@@ -141,7 +142,7 @@
             <ul id="path-list" class="help paths" hidden>
               <li id="path-manual" hidden>Recommended Manual Path: “Store every piece” sends the pieces of the photograph that are not stored yet, in groups. Each group is as many pieces as fit in one block, and the wallet confirms once for each group. Pieces this account already stored are skipped.</li>
               <li id="path-one" hidden>Backup Manual Path: “Store piece” sends the next piece that is not stored yet, and the wallet confirms once.</li>
-              <li id="path-agent" hidden>Agent / script: This route uploads groups of pieces without a wallet confirmation for each group. The keystore on your computer signs them instead. Copy agent prompt copies one set of instructions and downloads a zip with that prompt, the photograph named in IMAGE, and the thumbnail. The same prompt installs Foundry and creates the onplate keystore when they are missing, then stores this photograph. The check does not unlock the keystore. When the check matches, the send asks for the password once in the terminal. If the agent cannot take that password, it gives you one command to copy into a new terminal window. Type the password there once. That send stores every remaining group and registers the photograph. If some pieces are already stored, the agent starts at the first missing one and does not send those again.</li>
+              <li id="path-agent" hidden>Agent / script: This route uploads groups of pieces without a wallet confirmation for each group. The keystore on your computer signs them instead. Copy agent prompt copies one set of instructions and downloads a zip with that prompt, the photograph named in IMAGE, and the thumbnail. That zip is the photograph kit. The sender is script/upload-host.js in a git clone of github.com/OnPlate/onplate. This website does not serve that file. The prompt tells the agent to use a clone you already have, or to clone that repository. The same prompt installs Foundry and creates the onplate keystore when they are missing, then stores this photograph. The check does not unlock the keystore. When the check matches, the send asks for the password once in the terminal. If the agent cannot take that password, it gives you one command to copy into a new terminal window. Type the password there once. That send stores every remaining group and registers the photograph. If some pieces are already stored, the agent starts at the first missing one and does not send those again.</li>
             </ul>
             <div id="more-extra"></div>
           </div>
@@ -211,7 +212,8 @@
 <script src="keccak.js?v=1"></script>
 <script src="png.js?v=1"></script>
 <script src="bytecode.js?v=1"></script>
-<script src="chain.js?v=23"></script>
-<script src="app.js?v=42"></script>
+<script src="chain.js?v=24"></script>
+<script src="commit.js?v=1"></script>
+<script src="app.js?v=44"></script>
 </body>
 </html>

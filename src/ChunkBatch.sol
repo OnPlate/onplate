@@ -15,6 +15,7 @@ contract ChunkBatch {
 
     event PieceCreated(address indexed payer, uint256 indexed which, address indexed chunk);
     event Refunded(address indexed payer, uint256 amount);
+    event RefundSkipped(address indexed payer, uint256 amount);
 
     /// Init code longer than this is refused. A full piece is well under it.
     uint256 internal constant CODE_MAX = 32000;
@@ -23,12 +24,15 @@ contract ChunkBatch {
 
     /// The account that sent the createPieces call that deployed this chunk.
     mapping(address => address) public maker;
+    /// Attached ETH that could not be returned because the caller cannot receive.
+    mapping(address => uint256) public unclaimed;
 
     bool private transient entered;
 
     function createPieces(bytes[] calldata initCodes) external payable returns (address[] memory created) {
         uint256 n = initCodes.length;
         uint256 i;
+        uint256 attached = msg.value;
         if (entered) revert Busy();
         entered = true;
         if (n == 0) revert Empty();
@@ -45,8 +49,24 @@ contract ChunkBatch {
             created[i] = chunk;
             emit PieceCreated(msg.sender, i, chunk);
         }
-        _refund();
+        _refund(attached);
         entered = false;
+    }
+
+    /// Pays this caller the ETH a failed refund credited to them. A wallet that
+    /// still cannot receive keeps the credit and the store stays intact.
+    function claimRefund() external {
+        uint256 n = unclaimed[msg.sender];
+        if (n == 0) return;
+        if (n > address(this).balance) n = address(this).balance;
+        unclaimed[msg.sender] = 0;
+        (bool ok,) = msg.sender.call{value: n}("");
+        if (!ok) {
+            unclaimed[msg.sender] = n;
+            emit RefundSkipped(msg.sender, n);
+            return;
+        }
+        emit Refunded(msg.sender, n);
     }
 
     function _create(bytes calldata init) private returns (address chunk) {
@@ -72,11 +92,18 @@ contract ChunkBatch {
         }
     }
 
-    function _refund() private {
-        uint256 left = address(this).balance;
-        if (left == 0) return;
-        (bool ok,) = msg.sender.call{value: left}("");
-        if (!ok) revert RefundFailed();
-        emit Refunded(msg.sender, left);
+    /// Return only this call's attached ETH. Earlier leftover stays credited to
+    /// the payer who could not receive it, so the next store cannot take it.
+    function _refund(uint256 attached) private {
+        if (attached == 0) return;
+        uint256 sendAmt = attached;
+        if (sendAmt > address(this).balance) sendAmt = address(this).balance;
+        (bool ok,) = msg.sender.call{value: sendAmt}("");
+        if (!ok) {
+            unclaimed[msg.sender] += sendAmt;
+            emit RefundSkipped(msg.sender, sendAmt);
+            return;
+        }
+        emit Refunded(msg.sender, sendAmt);
     }
 }

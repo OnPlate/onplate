@@ -23,6 +23,7 @@ contract ImprintFactory is Ownable {
     mapping(uint256 => address) public authorAt;
     mapping(uint256 => string) public nameAt;
     mapping(address => uint256) public idOfSeed;
+    mapping(bytes32 => uint256) public idOfWork;
 
     event ImprintAdded(uint256 indexed id, address indexed seed, address indexed author, bytes32 sourceHash);
     event DecoderSet(address decoder, bytes32 sourceHash);
@@ -30,6 +31,7 @@ contract ImprintFactory is Ownable {
     error BadSeed();
     error BadName();
     error Missing();
+    error SeedTaken();
 
     constructor() Ownable(msg.sender) {}
 
@@ -49,7 +51,10 @@ contract ImprintFactory is Ownable {
         uint8 ver = uint8(seed[4]);
         if (bytes4(seed) != MAGIC || (ver != 0x01 && ver != 0x02)) revert BadSeed();
         if (bytes(name).length == 0 || bytes(name).length > 48) revert BadName();
+        bytes32 work = keccak256(seed);
+        if (idOfWork[work] != 0) revert SeedTaken();
         id = ++imprintCount;
+        idOfWork[work] = id;
         uint256 off;
         while (off < len) {
             uint256 n = len - off;

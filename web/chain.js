@@ -1789,8 +1789,30 @@
     });
   }
 
+  function waitUnderCap(chain, cap, onWait) {
+    var spins = 0;
+    function step() {
+      return readNextBaseFee(chain).then(function (base) {
+        if (base <= cap) return base;
+        if (spins >= 40) throw new Error("fee");
+        spins += 1;
+        if (onWait) onWait(base);
+        return yieldPaint().then(function () {
+          return advanceBlock(chain);
+        }).then(step);
+      });
+    }
+    return step();
+  }
+
   function holdForFee(chain, set, note) {
-    if (note && note.maxFeePerGas) return Promise.resolve();
+    var cap;
+    if (note && note.maxFeePerGas) {
+      cap = u256(note.maxFeePerGas);
+      return waitUnderCap(chain, cap, note && note.onWait).then(function () {
+        return waitForFee(chain, set, note && note.onWait);
+      });
+    }
     return waitForFee(chain, set, note && note.onWait);
   }
 

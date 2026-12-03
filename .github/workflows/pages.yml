@@ -1,5 +1,8 @@
 name: pages
 
+# GitHub Pages does not send custom X-Frame-Options or nosniff headers.
+# HTML CSP includes frame-ancestors 'none'; frame.js blanks iframes; local
+# script/serve.js still sends web/_headers (XFO, nosniff, no-store).
 on:
   push:
     branches: [main]
@@ -22,6 +25,8 @@ jobs:
       - uses: actions/configure-pages@v5
         with:
           enablement: true
+      - name: Stamp git commit
+        run: printf 'globalThis.OnPlateCommit = "%s";\n' "$GITHUB_SHA" > web/commit.js
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web

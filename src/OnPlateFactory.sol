@@ -195,9 +195,12 @@ contract OnPlateFactory is Ownable, ReentrancyGuard {
     }
 
     /// The zero address means the caller. The factory cannot own a photograph.
+    /// A contract cannot be title: it cannot list, park, burn, or restore unless it
+    /// already exposes those calls, and this factory will not guess that it does.
     function _home(address home_) internal view returns (address) {
         if (home_ == address(0)) return msg.sender;
         if (home_ == address(this)) revert Hook();
+        if (home_.code.length != 0) revert Hook();
         return home_;
     }
 

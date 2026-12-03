@@ -115,4 +115,29 @@ contract ImprintTest is Test {
         vm.expectRevert(ImprintFactory.BadSeed.selector);
         factory.register("ver", bytes32(0), seed);
     }
+
+    function test_sameSeedCannotRegisterTwice() public {
+        bytes memory seed = _seed();
+        vm.prank(alice);
+        (uint256 id,) = factory.register("First", keccak256("photo"), seed);
+        assertEq(id, 1);
+        assertEq(factory.idOfWork(keccak256(seed)), 1);
+        vm.expectRevert(ImprintFactory.SeedTaken.selector);
+        factory.register("Second", keccak256("other"), seed);
+        bytes memory other = _seed();
+        other[20] = 0x99;
+        vm.prank(alice);
+        (uint256 id2,) = factory.register("Other", keccak256("photo2"), other);
+        assertEq(id2, 2);
+    }
+
+    function testFuzz_sameSeedAlwaysTaken(bytes32 salt) public {
+        bytes memory seed = _seed();
+        seed[20] = bytes1(uint8(uint256(salt)));
+        seed[21] = bytes1(uint8(uint256(salt) >> 8));
+        vm.prank(alice);
+        factory.register("First", salt, seed);
+        vm.expectRevert(ImprintFactory.SeedTaken.selector);
+        factory.register("Again", keccak256(abi.encode(salt)), seed);
+    }
 }

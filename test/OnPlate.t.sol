@@ -2283,9 +2283,21 @@ contract OnPlateTest is Test {
 
         address[] memory boxed = _pieces(artist, 1, 82);
         vm.prank(artist);
-        OnPlate quiet = OnPlate(factory.linkPhoto(keccak256("deliver-box"), boxed, share, 0, address(0), text, address(box)));
-        assertEq(quiet.ownerOf(1), address(box));
-        assertEq(quiet.title(), address(box));
+        vm.expectRevert(OnPlateFactory.Hook.selector);
+        factory.linkPhoto(keccak256("deliver-box"), boxed, share, 0, address(0), text, address(box));
+    }
+
+    function test_contractHomeReverts() public {
+        Puller box = new Puller();
+        uint16 share = factory.devBps();
+        bytes memory text = abi.encode("Chaise", "A photograph.", "", _thumb());
+        address[] memory chunks = _pieces(artist, 1, 83);
+        vm.expectRevert(OnPlateFactory.Hook.selector);
+        vm.prank(artist);
+        factory.openBook(1, address(box));
+        vm.expectRevert(OnPlateFactory.Hook.selector);
+        vm.prank(artist);
+        factory.linkPhoto(keccak256("contract-home"), chunks, share, 0, address(0), text, address(box));
     }
 
     /// A stranger, even a whitelisted one, cannot write a book opened for someone else.

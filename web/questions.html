@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' https: http://127.0.0.1:8545 http://localhost:8545">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' https: http://127.0.0.1:8545 http://localhost:8545">
 <title>Questions — OnPlate</title>
 <meta name="description" content="What OnPlate costs, why the open size is small, how parking works, and what remains if this page is gone.">
 <meta property="og:title" content="Questions — OnPlate">
@@ -43,7 +44,7 @@
   <p>Ethereum is changing how it charges to write something lasting. After that change, storing a photograph will cost more, because the network will ask more to keep new data in the record. The test network already uses the new charge. Mainnet still uses the older, cheaper one through March 2027. I will not pick a day for the switch. Through March 2027, plan on the mainnet figure. After that, expect the higher bill. The studio shows the live figure again before you send, because it moves. A larger photograph costs more, because more has to be written. Looking at the photographs costs nothing.</p>
 
   <h2>Why is the open size so small?</h2>
-  <p>Anyone may upload photos up to ~74 KB. That is a small JPEG on purpose: the photograph’s data fits in one transaction, at a cost that stays in reach. A larger file takes more writes, more fees, and more steps. The pictures on the About page are packed to that size so you can see the resultant quality with your eyes, not as a number (e.g. 74 KB). Larger files are welcome, but the permission to upload them needs to be requested.</p>
+  <p>Anyone may upload photos up to ~74 KB without extra permission. The default packing makes a smaller AVIF copy of the file you dropped. You can store that copy, or store the original file if it already fits. A packed open-size file fits in one store group, at a cost that stays in reach. A larger file takes more writes, more fees, and more steps. The pictures on the About page are packed to that size so you can see the resultant quality with your eyes, not as a number (e.g. 74 KB). Larger files are welcome, but the permission to upload them needs to be requested.</p>
 
   <h2>How do I store a larger photograph?</h2>
   <p>Send me the public address of the account that will store it, in a direct message on X to <a href="https://x.com/A_is_A">@A_is_A</a>. I whitelist and verify legitimacy by hand. This boutique curation raises the upload size for approved accounts. Do not send a password, a seed phrase, or a private key. Only the public address.</p>
@@ -69,7 +70,7 @@
   </div>
 </footer>
 <script src="keccak.js?v=1"></script>
-<script src="chain.js?v=23"></script>
+<script src="chain.js?v=24"></script>
 <script src="site.js?v=3"></script>
 </body>
 </html>

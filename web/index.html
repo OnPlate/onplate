@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' https: http://127.0.0.1:8545 http://localhost:8545">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' https: http://127.0.0.1:8545 http://localhost:8545">
 <title>OnPlate</title>
 <meta name="description" content="OnPlate keeps the art itself on Ethereum so the original file, or a copy, stays readable for as long as the Ethereum blockchain exists.">
 <meta property="og:title" content="OnPlate">
@@ -47,11 +48,11 @@
     <li><strong>Photo archives</strong> that need a public, durable copy of a digital master whose paper or plate original is unique, lost, or hard to visit.</li>
     <li><strong>University collections</strong> that teach with scans and want the file, its fingerprint, and who holds it in one place a student can check.</li>
     <li><strong>Galleries</strong> that sell or loan a single digital print and need a holder that stays with that print, not with a listing that can wander off.</li>
-    <li><strong>Independent artists</strong> who want the original art itself kept onchain, and a simple way to harden security of where it is stored.</li>
+    <li><strong>Independent artists</strong> who want the file they store — the original, or a smaller copy they choose — kept onchain, and a simple way to harden security of where it is stored.</li>
   </ul>
 
   <h2>What anyone may store</h2>
-  <p>Anyone may store a photograph up to about 74 KB — a small JPEG, on purpose, so you can begin right away. The pictures below are historic public-domain photographs packed down to that size so you can see the resultant quality with your eyes, not as a number. The originals are unique plates, government negatives, or NASA frames. The copies people share often lose that home.</p>
+  <p>Anyone may store a photograph up to about 74 KB without extra permission. The default packing makes a smaller AVIF copy of the file you dropped. You can store that copy, or store the original file if it already fits. The pictures below are historic public-domain photographs packed to that size so you can see the resultant quality with your eyes, not as a number. The originals are unique plates, government negatives, or NASA frames. The copies people share often lose that home.</p>
   <ul class="hero-examples">
     <li>
       <figure>
@@ -104,7 +105,7 @@
           William Anders / NASA, Apollo 8, 1968. A Hasselblad frame. The original magazine is in NASA’s archive.
         </figcaption>
       </figure>
-      <p class="help">Each picture above is a JPEG packed to OnPlate’s standard size. Sources and licenses are in <a href="examples/SOURCES.md">examples/SOURCES.md</a>.</p>
+      <p class="help">Each picture above is a packed copy at OnPlate’s open size, shown as JPEG here so every browser can display it. Sources and licenses are in <a href="examples/SOURCES.md">examples/SOURCES.md</a>.</p>
     </li>
   </ul>
 

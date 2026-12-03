@@ -28,3 +28,11 @@ fs_permissions = [
 
 # Anvil, then Sepolia. Mainnet only after the words DEPLOY MAINNET.
 # The deploy scripts refuse chain id 1.
+
+[invariant]
+runs = 128
+depth = 32
+fail_on_revert = false
+
+[fuzz]
+runs = 256
